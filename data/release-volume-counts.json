@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "generatedAt": "2026-11-22T12:02:59.002Z",
+  "generatedAt": "2026-12-01T22:39:05.676Z",
   "items": [
     {
       "seriesTitle": "Adou",
@@ -32,11 +32,11 @@
     {
       "seriesTitle": "August 9th, I will be eaten by you",
       "publisher": "Hayabusa",
-      "publishedVolumesDE": 5,
+      "publishedVolumesDE": 6,
       "source": "manga-passion",
       "sourceUrl": "https://www.manga-passion.de/editions/2015",
       "confidence": "high",
-      "checkedAt": "2026-05-19T15:26:34.180Z"
+      "checkedAt": "2026-05-28T17:45:41.655Z"
     },
     {
       "seriesTitle": "Berserk Master Edition",
