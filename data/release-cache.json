@@ -1,8 +1,8 @@
 {
   "schemaVersion": 1,
-  "generatedAt": "2026-11-26T13:52:06.309Z",
+  "generatedAt": "2026-12-05T13:17:58.587Z",
   "source": "run-release-cache-pipeline.js",
-  "itemCount": 247,
+  "itemCount": 249,
   "items": [
     {
       "seriesTitle": "Adou",
@@ -838,6 +838,23 @@
       "confidence": "high",
       "notes": "Automatisch per Release-Cache-Pipeline bestätigt (Manga Passion Edition 509, Band 19). Ursprung: volume-counts.",
       "checkedAt": "2026-08-16T15:26:16.100Z"
+    },
+    {
+      "seriesTitle": "Demon Slave",
+      "normalizedSeriesTitle": "demon slave",
+      "publisher": "KAZÉ Manga",
+      "normalizedPublisher": "crunchyroll manga",
+      "volumeNumber": 20,
+      "releaseDate": "2026-12-04",
+      "isbn13": null,
+      "coverUrl": "https://media.manga-passion.de/volume/cover/2026/1125/0014/cb07821fc7e205d3bc0a220c88a0ed96.avif",
+      "sourceUrl": "https://www.manga-passion.de/editions/509",
+      "sourceName": "Manga Passion",
+      "providerId": "manga-passion",
+      "evidence": "Manga Passion Edition, Verlag und Bandnummer wurden gegen die Bandliste abgeglichen.",
+      "confidence": "high",
+      "notes": "Automatisch per Release-Cache-Pipeline bestätigt (Manga Passion Edition 509, Band 20). Ursprung: volume-counts.",
+      "checkedAt": "2026-12-05T13:17:58.587Z"
     },
     {
       "seriesTitle": "Die letzte Elfe",
@@ -3055,6 +3072,23 @@
       "confidence": "high",
       "notes": "Automatisch per Release-Cache-Pipeline bestätigt (Manga Passion Edition 6125, Band 2). Ursprung: watchlist.",
       "checkedAt": "2026-08-16T15:26:16.100Z"
+    },
+    {
+      "seriesTitle": "Solo Leveling: Ragnarok",
+      "normalizedSeriesTitle": "solo leveling ragnarok",
+      "publisher": "altraverse",
+      "normalizedPublisher": "altraverse",
+      "volumeNumber": 3,
+      "releaseDate": "2027-01-18",
+      "isbn13": null,
+      "coverUrl": "https://media.manga-passion.de/volume/cover/2026/0522/1641/fd107fa9546a6f83cb5d90c0095090c7.jpg",
+      "sourceUrl": "https://www.manga-passion.de/editions/6125",
+      "sourceName": "Manga Passion",
+      "providerId": "manga-passion",
+      "evidence": "Manga Passion Edition, Verlag und Bandnummer wurden gegen die Bandliste abgeglichen.",
+      "confidence": "high",
+      "notes": "Automatisch per Release-Cache-Pipeline bestätigt (Manga Passion Edition 6125, Band 3). Ursprung: watchlist.",
+      "checkedAt": "2026-12-05T13:17:58.587Z"
     },
     {
       "seriesTitle": "Spy x Family",
