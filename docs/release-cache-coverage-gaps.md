@@ -6,17 +6,17 @@ Stand: automatisch synchronisiert aus aktuellem Audit gegen `data/release-watchl
 
 | Kennzahl | Wert |
 |---|---:|
-| Aktivierte Watchlist-Eintraege | 62 |
-| Expandierte Watchlist-Bandkandidaten | 216 |
+| Aktivierte Watchlist-Eintraege | 63 |
+| Expandierte Watchlist-Bandkandidaten | 217 |
 | Release-Cache-Eintraege | 247 |
 | Gefundene Cache-Eintraege | 195 |
-| Verbleibende Luecken | 21 |
-| Betroffene Serien | 10 |
+| Verbleibende Luecken | 22 |
+| Betroffene Serien | 11 |
 | Betroffene Verlage | 9 |
 
 ## Klassifikation
 
-Alle 21 verbleibenden Luecken sind als `source-data-gap` klassifiziert.
+Alle 22 verbleibenden Luecken sind als `source-data-gap` klassifiziert.
 
 Bedeutung: Der Watchlist-Band wurde nach dem Cache-Update weiterhin nicht in `data/release-cache.json` gefunden. Diese Faelle sind Quellen-/Datenqualitaetsfaelle und duerfen nicht durch Fake-Daten geschlossen werden.
 
@@ -36,13 +36,14 @@ Empfohlener Umgang: manuell in verlaesslicher Quelle pruefen, erst danach echte 
 | Death Note - Diamond Edition | Tokyopop | 1 | 1 | source-data-gap |
 | Eguchi-san’s Pure-hearted Succubus | Dokico | 2 | 1 | source-data-gap |
 | Blood Blade | Hayabusa | 6 | 1 | source-data-gap |
+| Solo Leveling: Ragnarok | Altraverse | 3 | 1 | source-data-gap |
 
 ## Luecken nach Verlag
 
 | Verlag | Luecken | Serien |
 |---|---:|---:|
 | MANGAMOON | 6 | 1 |
-| Altraverse | 4 | 2 |
+| Altraverse | 5 | 3 |
 | Panini Manga | 4 | 1 |
 | dani books | 2 | 1 |
 | Carlsen Manga | 1 | 1 |
@@ -91,7 +92,7 @@ Der normale Workflow scheitert weiterhin nicht an bekannten `source-data-gap`-Lu
 
 ## Phase 23a: Ursachenanalyse
 
-Die 21 `source-data-gap`-Einzelluecken sind in `docs/release-cache-source-gap-analysis.md` strukturiert analysiert.
+Die 22 `source-data-gap`-Einzelluecken sind in `docs/release-cache-source-gap-analysis.md` strukturiert analysiert.
 
 Die Analyse dokumentiert pro Gap:
 
