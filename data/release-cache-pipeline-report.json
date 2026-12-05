@@ -1,11 +1,11 @@
 {
   "schemaVersion": 1,
-  "generatedAt": "2026-11-27T13:49:47.377Z",
+  "generatedAt": "2026-12-05T13:17:58.587Z",
   "source": "run-release-cache-pipeline.js",
   "inputs": {
     "cacheItems": 247,
-    "watchlistCandidates": 216,
-    "reviewQueueCandidates": 84,
+    "watchlistCandidates": 217,
+    "reviewQueueCandidates": 85,
     "appSeedCandidates": 5,
     "volumeCountsCandidates": 53
   },
@@ -45,20 +45,45 @@
     ]
   },
   "summary": {
-    "candidatesDiscovered": 247,
-    "candidatesChecked": 21,
-    "skippedAlreadyCached": 226,
+    "candidatesDiscovered": 248,
+    "candidatesChecked": 23,
+    "skippedAlreadyCached": 225,
     "skippedDueToLimit": 0,
-    "highConfidence": 0,
+    "highConfidence": 2,
     "mediumConfidence": 0,
     "lowConfidence": 21,
     "blocked": 0,
-    "cachePatches": 0,
+    "cachePatches": 2,
     "reviewQueueWrites": 21,
     "invalidExistingCache": 0
   },
-  "autoMergeEligible": false,
-  "cachePatches": [],
+  "autoMergeEligible": true,
+  "cachePatches": [
+    {
+      "action": "add",
+      "key": "solo leveling ragnarok|altraverse|3",
+      "seriesTitle": "Solo Leveling: Ragnarok",
+      "publisher": "altraverse",
+      "volumeNumber": 3,
+      "releaseDate": "2027-01-18",
+      "sourceName": "Manga Passion",
+      "providerId": "manga-passion",
+      "sourceUrl": "https://www.manga-passion.de/editions/6125",
+      "confidence": "high"
+    },
+    {
+      "action": "add",
+      "key": "demon slave|crunchyroll manga|20",
+      "seriesTitle": "Demon Slave",
+      "publisher": "KAZÉ Manga",
+      "volumeNumber": 20,
+      "releaseDate": "2026-12-04",
+      "sourceName": "Manga Passion",
+      "providerId": "manga-passion",
+      "sourceUrl": "https://www.manga-passion.de/editions/509",
+      "confidence": "high"
+    }
+  ],
   "reviewQueueWrites": [
     {
       "key": "berserk master edition|panini manga|11",
@@ -705,7 +730,6 @@
     "colorless|manga cult|7",
     "dandadan|crunchyroll manga|22",
     "darling in the franxx|manga cult|8",
-    "demon slave|crunchyroll manga|19",
     "frieren nach dem ende der reise|altraverse|15",
     "gushing over magical girls|mangamoon|5",
     "isekai soapland|mangamoon|2",
