@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "generatedAt": "2026-12-05T13:22:21.502Z",
+  "generatedAt": "2026-12-08T15:32:42.104Z",
   "items": [
     {
       "seriesTitle": "Adou",
@@ -77,11 +77,11 @@
     {
       "seriesTitle": "Chainsaw Man",
       "publisher": "Egmont Manga",
-      "publishedVolumesDE": 22,
+      "publishedVolumesDE": 23,
       "source": "manga-passion",
-      "sourceUrl": "https://www.manga-passion.de",
+      "sourceUrl": "https://www.manga-passion.de/editions/269",
       "confidence": "high",
-      "checkedAt": "2026-05-17T10:56:39.041Z"
+      "checkedAt": "2026-05-26T14:17:36.296Z"
     },
     {
       "seriesTitle": "Colorless",
@@ -428,7 +428,7 @@
     {
       "seriesTitle": "Vagabond – Master Edition",
       "publisher": "Egmont Manga",
-      "publishedVolumesDE": 13,
+      "publishedVolumesDE": 14,
       "source": "manga-passion",
       "sourceUrl": "https://www.manga-passion.de/editions/4636",
       "confidence": "high",
