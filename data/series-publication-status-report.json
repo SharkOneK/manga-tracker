@@ -1,16 +1,16 @@
 {
   "schemaVersion": 1,
-  "generatedAt": "2026-11-25T14:53:21.030Z",
+  "generatedAt": "2026-12-08T15:52:16.858Z",
   "source": "run-series-publication-status.js",
   "networkMode": "enabled",
   "summary": {
     "seriesWithStatus": 51,
     "ongoing": 36,
     "finished": 15,
-    "checkedEditions": 49,
+    "checkedEditions": 50,
     "appliedChanges": 2,
     "overridesApplied": 1,
-    "blockedOrUnmapped": 4
+    "blockedOrUnmapped": 3
   },
   "changes": [
     {
@@ -40,13 +40,6 @@
     {
       "seriesTitle": "Blood Blade",
       "publisher": "Hayabusa",
-      "reasonCodes": [
-        "no-manga-passion-edition"
-      ]
-    },
-    {
-      "seriesTitle": "Chainsaw Man",
-      "publisher": "Egmont Manga",
       "reasonCodes": [
         "no-manga-passion-edition"
       ]
@@ -108,6 +101,12 @@
       "publisher": "TOKYOPOP",
       "editionId": 3260,
       "sourceStatus": 2
+    },
+    {
+      "seriesTitle": "Chainsaw Man",
+      "publisher": "Egmont Manga",
+      "editionId": 269,
+      "sourceStatus": 1
     },
     {
       "seriesTitle": "Dai Dark",
