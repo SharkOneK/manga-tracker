@@ -8,7 +8,7 @@ Stand: automatisch synchronisiert aus aktuellem Audit gegen `data/release-watchl
 |---|---:|
 | Aktivierte Watchlist-Eintraege | 63 |
 | Expandierte Watchlist-Bandkandidaten | 217 |
-| Release-Cache-Eintraege | 249 |
+| Release-Cache-Eintraege | 250 |
 | Gefundene Cache-Eintraege | 196 |
 | Verbleibende Luecken | 21 |
 | Betroffene Serien | 10 |

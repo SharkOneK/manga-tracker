@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "generatedAt": "2026-12-08T15:45:37.966Z",
+  "generatedAt": "2026-12-09T17:58:21.372Z",
   "items": [
     {
       "seriesTitle": "Adou",
@@ -243,7 +243,7 @@
       "source": "manga-passion",
       "sourceUrl": "https://www.manga-passion.de/editions/5077",
       "confidence": "high",
-      "checkedAt": "2026-12-08T15:45:37.966Z"
+      "checkedAt": "2026-12-09T17:54:03.965Z"
     },
     {
       "seriesTitle": "Maria's Judgement",
@@ -365,11 +365,11 @@
     {
       "seriesTitle": "The Eminence in Shadow",
       "publisher": "TOKYOPOP",
-      "publishedVolumesDE": 10,
+      "publishedVolumesDE": 11,
       "source": "manga-passion",
       "sourceUrl": "https://www.manga-passion.de/editions/2790",
       "confidence": "high",
-      "checkedAt": "2026-08-16T15:26:16.100Z"
+      "checkedAt": "2026-09-28T10:52:39.389Z"
     },
     {
       "seriesTitle": "The Rising of the Shield Hero",
