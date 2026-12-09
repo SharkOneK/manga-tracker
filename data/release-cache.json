@@ -1,8 +1,8 @@
 {
   "schemaVersion": 1,
-  "generatedAt": "2026-12-05T13:17:58.587Z",
+  "generatedAt": "2026-12-09T17:54:03.965Z",
   "source": "run-release-cache-pipeline.js",
-  "itemCount": 249,
+  "itemCount": 250,
   "items": [
     {
       "seriesTitle": "Adou",
@@ -2582,6 +2582,23 @@
       "confidence": "high",
       "notes": "Automatisch per Release-Cache-Pipeline bestätigt (Manga Passion Edition 5077, Band 10). Ursprung: volume-counts.",
       "checkedAt": "2026-10-07T11:03:22.368Z"
+    },
+    {
+      "seriesTitle": "Lili-Men",
+      "normalizedSeriesTitle": "lili men",
+      "publisher": "Egmont Manga",
+      "normalizedPublisher": "egmont manga",
+      "volumeNumber": 11,
+      "releaseDate": "2026-12-08",
+      "isbn13": null,
+      "coverUrl": "https://media.manga-passion.de/volume/cover/2026/1125/0030/89819eefe5aa9fa8e309fb3aebc0afda.avif",
+      "sourceUrl": "https://www.manga-passion.de/editions/5077",
+      "sourceName": "Manga Passion",
+      "providerId": "manga-passion",
+      "evidence": "Manga Passion Edition, Verlag und Bandnummer wurden gegen die Bandliste abgeglichen.",
+      "confidence": "high",
+      "notes": "Automatisch per Release-Cache-Pipeline bestätigt (Manga Passion Edition 5077, Band 11). Ursprung: volume-counts.",
+      "checkedAt": "2026-12-09T17:54:03.965Z"
     },
     {
       "seriesTitle": "Maria's Judgement",
