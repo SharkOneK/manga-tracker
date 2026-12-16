@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "generatedAt": "2026-12-16T00:24:05.143Z",
+  "generatedAt": "2026-12-16T00:36:14.486Z",
   "items": [
     {
       "seriesTitle": "Adou",
@@ -302,11 +302,11 @@
     {
       "seriesTitle": "Mushoku Tensei – In dieser Welt mach ich alles anders",
       "publisher": "Panini Manga",
-      "publishedVolumesDE": 22,
+      "publishedVolumesDE": 23,
       "source": "manga-passion",
       "sourceUrl": "https://www.manga-passion.de/editions/1314",
       "confidence": "high",
-      "checkedAt": "2026-08-16T15:26:16.100Z"
+      "checkedAt": "2026-12-16T00:36:14.486Z"
     },
     {
       "seriesTitle": "My Tiny Senpai",
