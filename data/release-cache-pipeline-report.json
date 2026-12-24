@@ -1,12 +1,11 @@
 {
   "schemaVersion": 1,
-  "generatedAt": "2026-12-17T10:56:38.532Z",
+  "generatedAt": "2026-12-24T13:12:53.671Z",
   "source": "run-release-cache-pipeline.js",
   "inputs": {
     "cacheItems": 251,
     "watchlistCandidates": 217,
     "reviewQueueCandidates": 84,
-    "appSeedCandidates": 5,
     "volumeCountsCandidates": 53
   },
   "policy": {
@@ -45,9 +44,9 @@
     ]
   },
   "summary": {
-    "candidatesDiscovered": 247,
+    "candidatesDiscovered": 245,
     "candidatesChecked": 21,
-    "skippedAlreadyCached": 226,
+    "skippedAlreadyCached": 224,
     "skippedDueToLimit": 0,
     "highConfidence": 0,
     "mediumConfidence": 0,
@@ -696,13 +695,11 @@
     "the eminence in shadow|tokyopop|11",
     "yakuza reincarnation|manga cult|17",
     "solo leveling ragnarok|altraverse|3",
-    "the eminence in shadow|tokyopop|9",
-    "dai dark|manga cult|9",
-    "arifureta der kampf zuruck in meine welt zero|altraverse|1",
     "arifureta der kampf zuruck in meine welt|altraverse|16",
     "bitte zieh dich an takamine|egmont manga|4",
     "blood blade|hayabusa|5",
     "colorless|manga cult|7",
+    "dai dark|manga cult|9",
     "dandadan|crunchyroll manga|22",
     "darling in the franxx|manga cult|8",
     "demon slave|crunchyroll manga|20",
