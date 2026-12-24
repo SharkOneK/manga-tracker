@@ -16,7 +16,6 @@ const STATUS_FILES = [
   'data/series-publication-status.json',
   'data/series-publication-status-report.json',
 ];
-const TMDB_FILES = ['data/tmdb-series-catalog.json'];
 
 // ── Fixtures: Series Publication Status ──────────────────────────────────────
 
@@ -80,68 +79,6 @@ function evaluateStatus(overrides = {}) {
   });
 }
 
-// ── Fixtures: TMDB Series Catalog ────────────────────────────────────────────
-
-function tmdbItem(overrides = {}) {
-  return {
-    tmdbId: 1396,
-    title: 'Breaking Bad',
-    network: 'AMC',
-    total: 62,
-    seasonCount: 5,
-    ongoing: 'false',
-    cover: 'https://image.tmdb.org/t/p/w500/cover.jpg',
-    genres: ['Drama'],
-    overview: 'Ein krebskranker Chemielehrer.',
-    seasons: { 1: 1, 2: 2 },
-    streamingProviders: ['Netflix'],
-    ...overrides,
-  };
-}
-
-function tmdbDoc(items, overrides = {}) {
-  return {
-    schemaVersion: 1,
-    generatedAt: '2026-09-20T04:23:00.000Z',
-    source: 'update-tmdb-catalog.js',
-    items,
-    ...overrides,
-  };
-}
-
-function watchlistDoc(entries) {
-  return {
-    schemaVersion: 1,
-    generatedAt: '2026-09-01T00:00:00.000Z',
-    items: entries,
-  };
-}
-
-const tmdbBaseItems = [
-  tmdbItem(),
-  tmdbItem({ tmdbId: 1399, title: 'Game of Thrones', network: 'HBO', total: 73, seasonCount: 8 }),
-  tmdbItem({ tmdbId: 1400, title: 'Serie C', network: 'ZDF', total: null, seasonCount: 1 }),
-];
-
-function evaluateTmdb(overrides = {}) {
-  return evaluateBotDataAutoMergeGate({
-    domain: 'tmdb-series-catalog',
-    changedFiles: TMDB_FILES,
-    beforeDoc: tmdbDoc(tmdbBaseItems),
-    afterDoc: tmdbDoc([
-      tmdbItem({ total: 64, seasonCount: 6 }),
-      tmdbBaseItems[1],
-      tmdbBaseItems[2],
-    ]),
-    watchlistDoc: watchlistDoc([
-      { tmdbId: 1396, title: 'Breaking Bad', enabled: true },
-      { tmdbId: 1399, title: 'Game of Thrones', enabled: true },
-      { tmdbId: 1400, title: 'Serie C', enabled: true },
-    ]),
-    ...overrides,
-  });
-}
-
 function assertAllowed(name, result) {
   assert.strictEqual(result.allowed, true, `${name}: expected allowed, got ${result.reason}${result.errors ? ` (${result.errors.join('; ')})` : ''}`);
 }
@@ -156,11 +93,11 @@ const tests = [
   // ── Domain-unabhängig ──────────────────────────────────────────────────────
   [
     'unknown domain blocks',
-    () => assertBlocked('unknown domain', evaluateBotDataAutoMergeGate({ domain: 'release-cache', changedFiles: TMDB_FILES }), /unknown/),
+    () => assertBlocked('unknown domain', evaluateBotDataAutoMergeGate({ domain: 'release-cache', changedFiles: STATUS_FILES }), /unknown/),
   ],
   [
     'missing domain blocks',
-    () => assertBlocked('missing domain', evaluateBotDataAutoMergeGate({ changedFiles: TMDB_FILES }), /unknown/),
+    () => assertBlocked('missing domain', evaluateBotDataAutoMergeGate({ changedFiles: STATUS_FILES }), /unknown/),
   ],
   [
     'empty changed-file list blocks',
@@ -180,7 +117,7 @@ const tests = [
   ],
   [
     'status: foreign data file blocks',
-    () => assertBlocked('status foreign file', evaluateStatus({ changedFiles: [...STATUS_FILES, 'data/tmdb-series-catalog.json'] }), /tmdb-series-catalog\.json changed/),
+    () => assertBlocked('status foreign file', evaluateStatus({ changedFiles: [...STATUS_FILES, 'data/release-cache.json'] }), /release-cache\.json changed/),
   ],
   [
     'status: scripts path blocks',
@@ -356,127 +293,6 @@ const tests = [
     () => assertBlocked('status base missing', evaluateStatus({ beforeDoc: null }), /base version of .* could not be read/),
   ],
 
-  // ── Domain: tmdb-series-catalog ────────────────────────────────────────────
-  [
-    'tmdb: monotone update is allowed',
-    () => {
-      const result = evaluateTmdb();
-      assertAllowed('tmdb happy path', result);
-      assert.strictEqual(result.class, 'tmdb-series-catalog-only');
-      assert.strictEqual(result.updates, 1);
-    },
-  ],
-  [
-    'tmdb: foreign data file blocks',
-    () => assertBlocked('tmdb foreign file', evaluateTmdb({ changedFiles: [...TMDB_FILES, 'data/series-publication-status.json'] }), /series-publication-status\.json changed/),
-  ],
-  [
-    'tmdb: scripts path blocks',
-    () => assertBlocked('tmdb scripts path', evaluateTmdb({ changedFiles: [...TMDB_FILES, 'scripts/update-tmdb-catalog.js'] }), /scripts\//),
-  ],
-  [
-    'tmdb: watchlist change blocks',
-    () => assertBlocked('tmdb watchlist file', evaluateTmdb({ changedFiles: [...TMDB_FILES, 'data/tmdb-watchlist.json'] }), /tmdb-watchlist\.json changed/),
-  ],
-  [
-    'tmdb: schema error blocks',
-    () => assertBlocked(
-      'tmdb schema',
-      evaluateTmdb({ afterDoc: tmdbDoc([tmdbItem({ seasonCount: -1 }), tmdbBaseItems[1], tmdbBaseItems[2]]) }),
-      /failed schema validation/,
-    ),
-  ],
-  [
-    // Der Katalog-Schema-Validator deckt Key-Allowlist und Forbidden-Key-Walk
-    // bereits ab; beide Schichten blocken, die Reihenfolge ist Schema zuerst.
-    'tmdb: forbidden private key blocks',
-    () => assertBlocked(
-      'tmdb forbidden key',
-      evaluateTmdb({ afterDoc: tmdbDoc([tmdbItem({ ownerToken: 'private' }), tmdbBaseItems[1], tmdbBaseItems[2]]) }),
-      /failed schema validation|forbidden key/,
-    ),
-  ],
-  [
-    'tmdb: deletion blocks',
-    () => assertBlocked(
-      'tmdb deletion',
-      evaluateTmdb({ afterDoc: tmdbDoc([tmdbBaseItems[0], tmdbBaseItems[1]]) }),
-      /deletions are not auto-mergeable/,
-    ),
-  ],
-  [
-    'tmdb: mass rewrite blocks (change budget)',
-    () => {
-      const additions = [2001, 2002, 2003, 2004, 2005, 2006].map(id => tmdbItem({ tmdbId: id, title: `Serie ${id}` }));
-      assertBlocked(
-        'tmdb budget',
-        evaluateTmdb({ afterDoc: tmdbDoc([...tmdbBaseItems, ...additions]) }),
-        /exceed the change budget/,
-      );
-    },
-  ],
-  [
-    'tmdb: generatedAt moving backwards blocks',
-    () => assertBlocked(
-      'tmdb generatedAt',
-      evaluateTmdb({ afterDoc: tmdbDoc(tmdbBaseItems, { generatedAt: '2026-09-19T04:23:00.000Z' }) }),
-      /generatedAt moved backwards/,
-    ),
-  ],
-  [
-    'tmdb: new tmdbId without watchlist entry blocks',
-    () => assertBlocked(
-      'tmdb provenance',
-      evaluateTmdb({ afterDoc: tmdbDoc([...tmdbBaseItems, tmdbItem({ tmdbId: 4242, title: 'Fremde Serie' })]) }),
-      /no enabled entry in data\/tmdb-watchlist\.json/,
-    ),
-  ],
-  [
-    'tmdb: new tmdbId disabled in the watchlist blocks',
-    () => assertBlocked(
-      'tmdb disabled watchlist entry',
-      evaluateTmdb({
-        afterDoc: tmdbDoc([...tmdbBaseItems, tmdbItem({ tmdbId: 4242, title: 'Fremde Serie' })]),
-        watchlistDoc: watchlistDoc([{ tmdbId: 4242, title: 'Fremde Serie', enabled: false }]),
-      }),
-      /no enabled entry in data\/tmdb-watchlist\.json/,
-    ),
-  ],
-  [
-    'tmdb: title change blocks',
-    () => assertBlocked(
-      'tmdb title change',
-      evaluateTmdb({ afterDoc: tmdbDoc([tmdbItem({ title: 'Breaking Bad (US)' }), tmdbBaseItems[1], tmdbBaseItems[2]]) }),
-      /title changed/,
-    ),
-  ],
-  [
-    'tmdb: decreasing seasonCount blocks',
-    () => assertBlocked(
-      'tmdb seasonCount',
-      evaluateTmdb({ afterDoc: tmdbDoc([tmdbItem({ seasonCount: 4 }), tmdbBaseItems[1], tmdbBaseItems[2]]) }),
-      /seasonCount must not decrease/,
-    ),
-  ],
-  [
-    'tmdb: total falling back to null blocks',
-    () => assertBlocked(
-      'tmdb total null',
-      evaluateTmdb({ afterDoc: tmdbDoc([tmdbItem({ total: null }), tmdbBaseItems[1], tmdbBaseItems[2]]) }),
-      /total must not decrease/,
-    ),
-  ],
-  [
-    'tmdb: total rising from null is allowed',
-    () => assertAllowed(
-      'tmdb total from null',
-      evaluateTmdb({ afterDoc: tmdbDoc([tmdbBaseItems[0], tmdbBaseItems[1], tmdbItem({ tmdbId: 1400, title: 'Serie C', network: 'ZDF', total: 12, seasonCount: 1 })]) }),
-    ),
-  ],
-  [
-    'tmdb: unreadable base document blocks',
-    () => assertBlocked('tmdb base missing', evaluateTmdb({ beforeDoc: null }), /base version of .* could not be read/),
-  ],
 ];
 
 let passed = 0;
