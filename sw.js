@@ -13,9 +13,11 @@
 // Phase 88: Bump auf v9 — index.html (main/Skip-Link/ARIA, apple-touch-icon),
 // styles.css (Touch-Ziele, Kontrast, Fokus) und app.js (Tastaturbedienung) ändern
 // sich; manifest.json trägt neue PNG-Icons.
-// Bump auf v11 — Bereich „Serien & Anime“ entfernt: index.html (CSP, Markup) und
+// Bump auf v12 — Cloud-Abgleich ohne Datenverlust (app.js, supabase.js, auth.js, neu:
+// sync-merge.js). v11 wurde nie ausgeliefert.
+// Bump auf v13 — Bereich „Serien & Anime“ entfernt: index.html (CSP, Markup) und
 // app.js ändern sich, anilist-utils.js entfällt.
-const CACHE_VERSION = 'mt-pwa-v11';
+const CACHE_VERSION = 'mt-pwa-v13';
 
 // App-Shell: statische Dateien, die nach dem ersten Online-Besuch offline
 // verfügbar sein sollen. Relative Pfade (./…) damit GitHub-Pages-Sub-Pfad
@@ -28,6 +30,7 @@ const PRECACHE_URLS = [
   './src/styles.css',
   './src/utils.js',
   './src/supabase.js',
+  './src/sync-merge.js',
   './src/release-utils.js',
   './src/auth.js',
   './src/app.js',

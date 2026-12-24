@@ -140,7 +140,7 @@ const SESSION_KEY = 'sb-sssxiqtnkctvyghyrqff-auth-token';
       const collectionsCalls = [];
       await page.route('**/rest/v1/collections*', async (route) => {
         collectionsCalls.push(route.request().method());
-        await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify([{ id: 'col1' }]) });
+        await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify([{ id: 'col1', updated_at: 'v1' }]) });
       });
       await page.route('**/rpc/get_owner_collection_for_user', async (route) => {
         await route.fulfill({
