@@ -52,18 +52,117 @@ function setSyncStatus(icon, tip) {
   if (el) { el.textContent = icon; el.title = tip; }
 }
 
-function saveLoc() { localStorage.setItem('mtDE', JSON.stringify(db)); }
+// ─── Abgleich-Zustand ─────────────────────────────────────────────────────
+// mtSyncBase  = letzter gemeinsamer Stand mit der Cloud: { c: Sammlung, v: Version, d: Daten }
+// mtSyncDirty = gesetzt, solange dieses Gerät ungesendete Änderungen hat
+// Beides liegt in localStorage, damit ungesendete Änderungen ein Schließen der App
+// überstehen und beim nächsten Start mit der Cloud zusammengeführt werden.
+const SYNC_BASE_KEY = 'mtSyncBase';
+const SYNC_DIRTY_KEY = 'mtSyncDirty';
+const SYNC_RETRY_MS = 30000;
+const SYNC_MAX_ROUNDS = 5;
+const SyncMerge = window.MangaTrackerSyncMerge;
+let _memSyncBase = null; // Ersatz, falls der Browserspeicher voll ist
+let _syncRun = null;
+let _syncPullWanted = false;
+let _lastPullAt = 0;
+// Inhalt von mtDE, wie ihn dieser Tab zuletzt gelesen oder geschrieben hat.
+let _localJson = localStorage.getItem('mtDE') || '{"m":[]}';
+
+function parseCollection(json) {
+  try {
+    const parsed = JSON.parse(json);
+    return parsed && Array.isArray(parsed.m) ? parsed : { m: [] };
+  } catch { return { m: [] }; }
+}
+
+function saveLoc() {
+  const json = JSON.stringify(db);
+  localStorage.setItem('mtDE', json);
+  _localJson = json;
+}
+
+function readSyncBase() {
+  if (_memSyncBase) return _memSyncBase;
+  try {
+    const base = JSON.parse(localStorage.getItem(SYNC_BASE_KEY) || 'null');
+    return base && base.d && Array.isArray(base.d.m) ? base : null;
+  } catch { return null; }
+}
+
+function writeSyncBase(collId, version, data) {
+  const base = { c: collId, v: version || null, d: data };
+  try {
+    localStorage.setItem(SYNC_BASE_KEY, JSON.stringify(base));
+    _memSyncBase = null;
+  } catch {
+    localStorage.removeItem(SYNC_BASE_KEY);
+    _memSyncBase = base;
+  }
+}
+
+// c === null: Änderungen aus der Zeit, bevor eine Sammlung verbunden war.
+function syncBaseFor(collId) {
+  const base = readSyncBase();
+  return base && (base.c === collId || base.c === null) ? base : null;
+}
+
+function syncDirtyToken() { return localStorage.getItem(SYNC_DIRTY_KEY); }
+function setSyncDirty()   { localStorage.setItem(SYNC_DIRTY_KEY, uid()); }
+function clearSyncDirty() { localStorage.removeItem(SYNC_DIRTY_KEY); }
+
+// Muss vor saveLoc() laufen: _localJson ist dann noch der Stand vor der Änderung.
+function markLocalChange() {
+  if (!syncBaseFor(_collId || null)) writeSyncBase(_collId || null, null, parseCollection(_localJson));
+  setSyncDirty();
+}
+
+function recalcMergedEntry(m) {
+  m.owned = mOwned(m);
+  m.current = mCurrent(m);
+  if (m.status !== 'wishlist') m.status = mSeriesStatus(m);
+}
+
+// Übernimmt einen neuen Stand, ohne Objektreferenzen auszutauschen: laufende
+// Aktionen (z. B. Cover laden) halten Verweise auf einzelne Einträge.
+function applyCollection(next) {
+  if (next === db) return;
+  const current = new Map(db.m.map(m => [m.id, m]));
+  const entries = next.m.map(entry => {
+    const target = current.get(entry.id);
+    if (!target || target === entry) return entry;
+    current.delete(entry.id);
+    Object.keys(target).forEach(k => { if (!(k in entry)) delete target[k]; });
+    return Object.assign(target, entry);
+  });
+  db = Object.assign({}, next, { m: entries });
+}
+
+// Ein anderer Tab hat mtDE geändert → dessen Änderungen übernehmen statt überschreiben.
+function absorbOtherTab() {
+  const stored = localStorage.getItem('mtDE');
+  if (stored === null || stored === _localJson) return false;
+  const theirs = parseCollection(stored);
+  if (!validateDatabase(theirs)) return false;
+  applyCollection(SyncMerge.mergeCollections(parseCollection(_localJson), db, theirs, recalcMergedEntry));
+  _localJson = stored;
+  return true;
+}
 
 function persist() {
   if (_seeding) return; // Seeds werden gebündelt am Ende geschrieben
   if (!canEditLocal()) return; // Öffentliche Ansicht: niemals lokal schreiben
+  absorbOtherTab();
+  markLocalChange();
   saveLoc();
-  if (!canWriteCloud()) {
-    // Lokaler Modus ohne Cloud-Sync: nur lokal speichern
-    return;
-  }
+  // Ohne Cloud-Sync oder verbundene Sammlung: nur lokal speichern
+  if (!canWriteCloud() || !_collId) return;
+  scheduleSync(1500);
+}
+
+function scheduleSync(delayMs) {
   clearTimeout(_syncTimer);
-  _syncTimer = setTimeout(pushCloud, 1500);
+  _syncTimer = setTimeout(pushCloud, delayMs);
 }
 
 // Returns null if entry is valid, or a description string if not.
@@ -87,95 +186,198 @@ function validateDatabase(candidate) {
   return true;
 }
 
-async function pushCloud() {
-  if (!canWriteCloud()) return;
-  // Phase 51 (Etappe 7): owner writes go via the Supabase session only.
-  if (!_collId) return;
-  if (!validateDatabase()) { setSyncStatus('⚠️', 'Daten ungültig – Sync übersprungen'); return; }
-  setSyncStatus('🔄', 'Synchronisiert…');
-  try {
-    await SupabaseAdapter.patchCollection(_collId, db, buildPublicCollectionData(db));
-    setSyncStatus('☁️', 'Cloud-Sync aktiv');
-  } catch(e) {
-    setSyncStatus('⚠️', 'Sync fehlgeschlagen');
-  }
+// Der Bearbeiten-Dialog hält eine Kopie der Serie. Solange er offen ist, darf kein
+// Cloud-Stand untergeschoben werden, sonst überschriebe das Speichern ihn wieder.
+function isEditorOpen() {
+  const el = document.getElementById('overlay');
+  return !!el && getComputedStyle(el).display !== 'none';
 }
 
-async function loadFromCloud() {
-  if (!_collId) { setSyncStatus('💾', 'Lokal – keine Sammlung verbunden'); return; }
-  setSyncStatus('🔄', 'Lade aus Cloud…');
+function pushCloud()     { return runSync(false); }
+function loadFromCloud() { return runSync(true); }
+
+// Immer nur ein Abgleich gleichzeitig. Ergebnis: 'ok' | 'skip' | 'busy' | 'invalid' | 'error'.
+function runSync(wantPull) {
+  _syncPullWanted = _syncPullWanted || wantPull;
+  if (!_syncRun) {
+    _syncRun = (async () => {
+      let result;
+      do {
+        const pull = _syncPullWanted;
+        _syncPullWanted = false;
+        result = await syncOnce(pull);
+      } while (result === 'ok' && (_syncPullWanted || syncDirtyToken()));
+      _syncPullWanted = false;
+      return result;
+    })().finally(() => { _syncRun = null; });
+  }
+  return _syncRun;
+}
+
+// Geschrieben wird nur gegen eine bekannte Cloud-Version. Ist die Cloud inzwischen
+// neuer (oder die Version unbekannt), wird erst geladen und zusammengeführt.
+async function syncOnce(wantPull) {
+  if (!canWriteCloud()) return 'skip';
+  if (!_collId) { setSyncStatus('💾', 'Lokal – keine Sammlung verbunden'); return 'skip'; }
+  const collId = _collId;
+  clearTimeout(_syncTimer);
   try {
-    const record = await SupabaseAdapter.fetchCollection(_collId);
-    if (record && Array.isArray(record.m) && record.m.length > 0) {
-      // Validierung VOR Übernahme: kaputte Cloud-Daten dürfen lokale Sammlung nicht überschreiben
-      if (!validateDatabase(record)) {
-        setSyncStatus('⚠️', 'Cloud-Daten ungültig – lokale Sammlung behalten');
-        toast('⚠️ Cloud-Sync abgebrochen: ungültige Einträge gefunden (Details in der Browser-Konsole)');
-        console.error('loadFromCloud: Cloud-Record abgelehnt, lokale Daten bleiben erhalten');
-        return;
+    let current = false;
+    for (let round = 0; round < SYNC_MAX_ROUNDS; round++) {
+      absorbOtherTab();
+      const base = syncBaseFor(collId);
+      if (syncDirtyToken() && base && base.c === collId && base.v) {
+        if (!validateDatabase()) { setSyncStatus('⚠️', 'Daten ungültig – Sync übersprungen'); return 'invalid'; }
+        if (await pushChanges(collId, base.v)) { current = true; continue; }
+      } else if (!syncDirtyToken() && (current || !wantPull)) {
+        setSyncStatus('☁️', 'Cloud-Sync aktiv');
+        return 'ok';
       }
-      // Smart Re-Render: nur wenn sich die Cloud-Daten von den lokalen unterscheiden
-      const before = JSON.stringify(db);
-      db = record;
-      let genresAdded = false;
-      // Seed-Termine nur als Fallback anwenden: Cloud-/Nutzerdaten behalten Vorrang
-      db.m.forEach(m => {
-        const titleLc = m.title.toLowerCase();
-        const dateKey = Object.keys(SEED_DATES).find(k => titleLc.includes(k));
-        if (dateKey) {
-          const s = SEED_DATES[dateKey];
-          setNextDateIfEmpty(m, s.nextDate);
-          setIfEmpty(m, 'total', s.total);
-          setIfEmpty(m, 'ongoing', s.ongoing);
-        }
-        // Seed-Genres anwenden, wenn der Cloud-Eintrag noch keine hat
-        if (!m.genres || !m.genres.length) {
-          const genreKey = Object.keys(SEED_GENRES).find(k => titleLc.includes(k));
-          if (genreKey) {
-            m.genres = [...SEED_GENRES[genreKey]];
-            genresAdded = true;
-          }
-        }
-        // mediaType-Migration (Phase 72): Cloud-Records durchlaufen migrateBands() nicht
-        if (!MEDIA_TYPES.includes(m.mediaType)) m.mediaType = 'manga';
-        // Bands-Migration falls Cloud-Daten noch im alten Format
-        if (!m.bands) {
-          m.bands = {};
-          const n = Number(m.owned)||0, cur = Number(m.current)||0, st = m.status||'owned';
-          for (let i = 1; i <= n; i++) {
-            if (st === 'completed')        m.bands[i] = 'completed';
-            else if (st === 'reading') {
-              if (cur > 0 && i < cur)        m.bands[i] = 'completed';
-              else if (cur > 0 && i === cur) m.bands[i] = 'reading';
-              else                           m.bands[i] = 'owned';
-            } else { m.bands[i] = 'owned'; }
-          }
-        }
-      });
-      // Fix-Durchlauf 2 (F3): db = record (Zeile 125) übernimmt eine ggf. veraltete
-      // schemaVersion komplett — analog zur mediaType-Normalisierung oben muss auch dieser
-      // Ladepfad auf SCHEMA_VERSION anheben, sonst liefert buildPublicCollectionData()
-      // schemaVersion:2, obwohl mediaType/seasons bereits enthalten sind.
-      db.schemaVersion = SCHEMA_VERSION;
-      // Phase 80: falls die Volume-Counts bereits geladen sind, greift die Brücke direkt
-      // auf den frisch geladenen Cloud-Stand (sonst zieht Hook 1 in loadReleaseVolumeCounts()
-      // später nach, sobald die Counts-Datei geladen ist).
-      reconcileReleaseVolumeTotals();
-      const after = JSON.stringify(db);
-      if (before !== after) {
-        saveLoc();
-        render();
-      }
-      // Wenn HTML-Seeds Genres ergänzt haben, sofort zurück in die Cloud schreiben,
-      // damit alle Geräte (iPhone, Desktop) ohne weiteres Eingreifen die Tags sehen
-      if (genresAdded) { setSyncStatus('🔄', 'Genre-Seeds sichern…'); await pushCloud(); }
+      const pulled = await pullChanges(collId);
+      if (pulled !== 'ok') return pulled;
+      current = true;
     }
-    setSyncStatus('☁️', 'Cloud-Sync aktiv');
-  } catch(e) {
-    setSyncStatus('⚠️', 'Offline – lokale Daten');
+    throw new Error('Cloud ändert sich fortlaufend');
+  } catch (e) {
+    console.warn('Cloud-Abgleich fehlgeschlagen:', e && e.message);
+    if (syncDirtyToken()) {
+      setSyncStatus('⚠️', 'Sync fehlgeschlagen – Änderungen sind auf diesem Gerät gespeichert');
+      scheduleSync(SYNC_RETRY_MS);
+    } else {
+      setSyncStatus('⚠️', 'Offline – lokale Daten');
+    }
+    return 'error';
   }
 }
 
+// true = geschrieben, false = Cloud hat inzwischen eine andere Version.
+async function pushChanges(collId, version) {
+  setSyncStatus('🔄', 'Synchronisiert…');
+  const token = syncDirtyToken();
+  const snapshot = JSON.parse(JSON.stringify(db)); // db kann sich während des Sendens ändern
+  const res = await SupabaseAdapter.patchCollection(collId, snapshot, buildPublicCollectionData(snapshot), version);
+  if (res.conflict) return false;
+  writeSyncBase(collId, res.version, snapshot);
+  if (syncDirtyToken() === token) clearSyncDirty();
+  return true;
+}
+
+async function pullChanges(collId) {
+  const postpone = () => {
+    setSyncStatus('🔄', 'Abgleich wartet, bis der Dialog geschlossen ist');
+    clearTimeout(_syncTimer);
+    _syncTimer = setTimeout(loadFromCloud, 1500);
+    return 'busy';
+  };
+  if (isEditorOpen()) return postpone();
+  setSyncStatus('🔄', 'Lade aus Cloud…');
+  // Version zuerst: Schreibt dazwischen ein anderes Gerät, ist unsere Version zu alt
+  // und das nächste Schreiben führt erneut zusammen, statt etwas zu überschreiben.
+  const version = await SupabaseAdapter.fetchCollectionVersion(collId);
+  const record = await SupabaseAdapter.fetchCollection(collId);
+  if (!record || !Array.isArray(record.m)) throw new Error('Sammlung nicht lesbar');
+  // Validierung VOR Übernahme: kaputte Cloud-Daten dürfen lokale Sammlung nicht überschreiben
+  if (!validateDatabase(record)) {
+    setSyncStatus('⚠️', 'Cloud-Daten ungültig – lokale Sammlung behalten');
+    toast('⚠️ Cloud-Sync abgebrochen: ungültige Einträge gefunden (Details in der Browser-Konsole)');
+    console.error('loadFromCloud: Cloud-Record abgelehnt, lokale Daten bleiben erhalten');
+    return 'invalid';
+  }
+  if (isEditorOpen()) return postpone();
+  absorbOtherTab();
+  const cloudData = JSON.parse(JSON.stringify(record));
+  const before = JSON.parse(JSON.stringify(db));
+  const base = syncBaseFor(collId);
+  if (syncDirtyToken()) {
+    applyCollection(SyncMerge.mergeCollections(base ? base.d : { m: [] }, db, record, recalcMergedEntry));
+  } else if (record.m.length || (base && base.d.m.length)) {
+    applyCollection(record);
+  } // sonst: Cloud war schon immer leer → lokalen Bestand behalten
+  const genresAdded = normalizeLoadedCollection();
+  const changed = !SyncMerge.same(before, db);
+  if (changed) saveLoc();
+  // Erst nach saveLoc(): bräche es dazwischen ab, wäre die alte Basis nur zu vorsichtig.
+  writeSyncBase(collId, version, cloudData);
+  _lastPullAt = Date.now();
+  // Wenn HTML-Seeds Genres ergänzt haben, zurück in die Cloud schreiben,
+  // damit alle Geräte (iPhone, Desktop) ohne weiteres Eingreifen die Tags sehen
+  if (genresAdded) setSyncDirty();
+  else if (syncDirtyToken() && SyncMerge.same(db, cloudData)) clearSyncDirty();
+  // Phase 80: falls die Volume-Counts bereits geladen sind, greift die Brücke direkt
+  // auf den frisch geladenen Cloud-Stand (sonst zieht Hook 1 in loadReleaseVolumeCounts()
+  // später nach, sobald die Counts-Datei geladen ist).
+  reconcileReleaseVolumeTotals();
+  if (changed) render();
+  return 'ok';
+}
+
+// Bringt einen Cloud-Stand auf das aktuelle Format. Rückgabe: wurden Genres ergänzt?
+function normalizeLoadedCollection() {
+  let genresAdded = false;
+  // Seed-Termine nur als Fallback anwenden: Cloud-/Nutzerdaten behalten Vorrang
+  db.m.forEach(m => {
+    const titleLc = m.title.toLowerCase();
+    const dateKey = Object.keys(SEED_DATES).find(k => titleLc.includes(k));
+    if (dateKey) {
+      const s = SEED_DATES[dateKey];
+      setNextDateIfEmpty(m, s.nextDate);
+      setIfEmpty(m, 'total', s.total);
+      setIfEmpty(m, 'ongoing', s.ongoing);
+    }
+    // Seed-Genres anwenden, wenn der Cloud-Eintrag noch keine hat
+    if (!m.genres || !m.genres.length) {
+      const genreKey = Object.keys(SEED_GENRES).find(k => titleLc.includes(k));
+      if (genreKey) {
+        m.genres = [...SEED_GENRES[genreKey]];
+        genresAdded = true;
+      }
+    }
+    // mediaType-Migration (Phase 72): Cloud-Records durchlaufen migrateBands() nicht
+    if (!MEDIA_TYPES.includes(m.mediaType)) m.mediaType = 'manga';
+    // Bands-Migration falls Cloud-Daten noch im alten Format
+    if (!m.bands) {
+      m.bands = {};
+      const n = Number(m.owned)||0, cur = Number(m.current)||0, st = m.status||'owned';
+      for (let i = 1; i <= n; i++) {
+        if (st === 'completed')        m.bands[i] = 'completed';
+        else if (st === 'reading') {
+          if (cur > 0 && i < cur)        m.bands[i] = 'completed';
+          else if (cur > 0 && i === cur) m.bands[i] = 'reading';
+          else                           m.bands[i] = 'owned';
+        } else { m.bands[i] = 'owned'; }
+      }
+    }
+  });
+  // Fix-Durchlauf 2 (F3): Cloud-Records können eine veraltete schemaVersion tragen —
+  // sonst liefert buildPublicCollectionData() schemaVersion:2, obwohl mediaType/seasons
+  // bereits enthalten sind.
+  db.schemaVersion = SCHEMA_VERSION;
+  return genresAdded;
+}
+
+// Beim Verlassen sofort senden, beim Zurückkehren den aktuellen Cloud-Stand holen.
+function bindSyncLifecycle() {
+  const flush = () => { if (syncDirtyToken()) pushCloud(); };
+  const refresh = () => {
+    if (_collId && canWriteCloud() && (syncDirtyToken() || Date.now() - _lastPullAt > 10000)) loadFromCloud();
+  };
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'hidden') flush(); else refresh();
+  });
+  window.addEventListener('pagehide', flush);
+  window.addEventListener('online', refresh);
+  window.addEventListener('storage', (e) => {
+    if (e.key === 'mtDE' && canEditLocal() && !isEditorOpen() && absorbOtherTab()) render();
+  });
+}
+
+// Für das Abmelden (src/auth.js): true, wenn nichts Ungesendetes verloren ginge.
+window.MangaTrackerSync = {
+  async flush() {
+    if (syncDirtyToken() && _collId) await pushCloud();
+    return !syncDirtyToken();
+  },
+};
 
 // ─── Phase 72: Schema-/Medientyp-Konstanten ───────────────────────────────
 // Müssen vor migrateBands() stehen: die IIFE unten läuft synchron beim Boot,
@@ -299,6 +501,7 @@ _seeding = true;
 
   db.schemaVersion = SCHEMA_VERSION;
 })();
+const migratedBeforeSeeds = JSON.stringify(db);
 
 // ─── Per-manga helpers (use bands as source of truth) ─────────────────────
 function mOwned(m)  { return Object.keys(m.bands || {}).length; }
@@ -483,7 +686,7 @@ async function mpFetchCovers(m, opts) {
   if (!edId || edId === 'none' || opts.force) {
     edId = await mpFindEdition(m, opts);
     if (!edId) { return { ok: false, reason: 'cancelled' }; }
-    if (edId === 'none') { m.mpEditionId = 'none'; saveLoc(); return { ok: false, reason: 'no-match' }; }
+    if (edId === 'none') { m.mpEditionId = 'none'; persist(); return { ok: false, reason: 'no-match' }; }
     m.mpEditionId = edId;
   }
   let r;
@@ -508,7 +711,7 @@ async function mpFetchCovers(m, opts) {
   if (!added) return { ok: false, reason: 'no-covers' };
   m.bandCovers = { ...(m.bandCovers||{}), ...byVol };
   m.mpVerifiedAt = new Date().toISOString();
-  saveLoc();
+  persist();
   return { ok: true, count: added };
 }
 
@@ -1645,7 +1848,12 @@ async function startOwnCollection() {
     if (banner) banner.style.display = 'none';
     // Lokalen Bestand nicht liegen lassen: liegt schon etwas lokal, wird es
     // hochgeladen; sonst den (leeren) Cloud-Stand laden.
-    if (validateDatabase() && db.m.length > 0) await pushCloud();
+    if (res.result === 'created' && validateDatabase() && db.m.length > 0) {
+      // Frische Sammlung ist leer → der gesamte lokale Bestand gilt als Änderung.
+      writeSyncBase(_collId, null, { m: [] });
+      setSyncDirty();
+      await pushCloud();
+    }
     else await loadFromCloud();
     render();
   } finally {
@@ -2216,8 +2424,14 @@ function applyMediaFilter(list) {
 
 // ─── Manual Sync ─────────────────────────────────────────────────────────
 async function manualSync() {
-  await loadFromCloud();
-  toast('☁️ Daten aktualisiert');
+  if (!_collId) { await discoverAndLoadOwnCollection(); return; }
+  const result = await loadFromCloud();
+  if (result === 'ok') toast('☁️ Daten aktualisiert');
+  else if (result === 'error') {
+    toast(syncDirtyToken()
+      ? '⚠️ Keine Verbindung zur Cloud – deine Änderungen bleiben auf diesem Gerät gespeichert'
+      : '⚠️ Keine Verbindung zur Cloud');
+  }
 }
 
 // ─── Import / Export ──────────────────────────────────────────────────────
@@ -2391,7 +2605,7 @@ async function handleImportFile(input) {
     }
   });
 
-  saveLoc();
+  persist();
 
   // Schritt 3: In Supabase synchronisieren wenn Cloud-Sync aktiv
   // canWriteCloud() bleibt als zweiter Gürtel bewusst stehen, damit ein späterer
@@ -4545,7 +4759,10 @@ function reconcileReleaseVolumeTotals() {
     }
   });
   if (changed) {
-    if (canEditLocal()) persist(); // saveLoc() + ggf. Cloud-Sync; öffentliche Ansicht bleibt in-memory
+    // Öffentliche Ansicht bleibt in-memory. Vor dem ersten Cloud-Stand nur lokal sichern:
+    // pullChanges() ruft die Brücke danach erneut auf, und eine automatische Zahl darf
+    // nicht als Bearbeitung gelten (sie holte sonst anderswo gelöschte Serien zurück).
+    if (canEditLocal()) { if (_lastPullAt) persist(); else saveLoc(); }
     render();
   }
   return changed;
@@ -5538,6 +5755,9 @@ upsertManga('isekai soapland', {
 // ─── Seed-Phase abschließen: ein einziger localStorage-Write statt ~58 ────
 // Phase 15g: Nur speichern, wenn Migration oder Seeds tatsächlich etwas geändert haben.
 _seeding = false;
+// Mit verbundener Sammlung zählt nur der echte Bestand: Seed-Serien dürfen nicht als
+// Änderung dieses Geräts gelten und so in die Cloud gelangen. SEED_DATES/SEED_GENRES bleiben.
+if (_collId) db = JSON.parse(migratedBeforeSeeds);
 if (seedDirty || bootDataBefore !== JSON.stringify(db)) saveLoc();
 
 // ─── Phase 22 → Phase 44a-followup ─────────────────────────────────────────
@@ -5819,6 +6039,7 @@ function bindDelegatedEvents() {
 // ─── Init ─────────────────────────────────────────────────────────────────
 bindStaticEvents();
 bindDelegatedEvents();
+bindSyncLifecycle();
 // Phase 51 (Etappe 7): strict gate — without a session, do not render cached data.
 const _bootLocked = isLocked();
 if (_bootLocked) { db = { m: [] }; }
