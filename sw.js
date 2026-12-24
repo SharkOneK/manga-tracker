@@ -23,7 +23,8 @@
 // Bump auf v16 — Fehlerbehebungen in app.js (Lesedaten, Cover, Filter, Status, Import).
 // Bump auf v17 — fest eingebaute Startliste aus app.js entfernt,
 // Band-Knöpfe im Bearbeiten-Dialog groß genug zum Tippen (styles.css).
-const CACHE_VERSION = 'mt-pwa-v17';
+// Bump auf v18 — Hinweise zu Größen- und Mengengrenzen (app.js, supabase.js).
+const CACHE_VERSION = 'mt-pwa-v18';
 
 // App-Shell: statische Dateien, die nach dem ersten Online-Besuch offline
 // verfügbar sein sollen. Relative Pfade (./…) damit GitHub-Pages-Sub-Pfad

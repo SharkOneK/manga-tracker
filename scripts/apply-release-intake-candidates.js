@@ -73,6 +73,9 @@ const INTAKE_ROW_ALLOWED_FIELDS = new Set([
   'first_seen_at', 'last_seen_at', 'seen_count',
 ]);
 
+// Höchstens so viele neue Einträge je Lauf; der Rest bleibt 'pending' für den nächsten.
+const MAX_NEW_PER_RUN = 50;
+
 // ── Dummy / test title detection (mirrors app.js isPendingCoverageDummyTitle) ──
 function normalizeTitle(s) {
   return (s || '')
@@ -231,6 +234,7 @@ async function main() {
   const confirmedAdoptedIds = [];   // pending candidates already on main → adopt
   const blockedUpdates      = [];   // { id, reason }
   let   newlyAdded          = 0;    // appended to the watchlist file this run
+  let   deferred            = 0;    // over MAX_NEW_PER_RUN, stay pending
 
   for (const row of pending) {
     const rowId = row.id || '(no-id)';
@@ -255,16 +259,18 @@ async function main() {
       continue;
     }
 
+    if (newlyAdded >= MAX_NEW_PER_RUN) { deferred++; continue; }
+
     // New, valid candidate → append to the watchlist file, but keep it 'pending'.
-    // Build a minimal watchlist entry from allowlist fields only.
+    // Build a minimal watchlist entry from allowlist fields only. The free-text fields
+    // source_url and notes are not copied: any signed-in user can submit them, and this
+    // file is published. The app never sends them.
     const newEntry = {
       seriesTitle,
       publisher,
       volumeNumber,
-      sourceUrl: (typeof row.source_url === 'string' && row.source_url.startsWith('https://'))
-        ? row.source_url : null,
-      notes: (typeof row.notes === 'string' && row.notes.trim())
-        ? row.notes.trim().slice(0, 500) : 'Aus Release-Intake-Staging übernommen.',
+      sourceUrl: null,
+      notes: 'Aus Release-Intake-Staging übernommen.',
       enabled: row.enabled !== false,
     };
 
@@ -305,6 +311,7 @@ async function main() {
   console.log(`      confirmed-adopted (already on main): ${confirmedAdoptedIds.length}`);
   console.log(`      newly queued (pending until merge):  ${newlyAdded}`);
   console.log(`      blocked:                             ${blockedUpdates.length}`);
+  console.log(`      deferred to next run:                ${deferred}`);
   console.log('');
 }
 

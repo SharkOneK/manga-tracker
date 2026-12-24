@@ -92,6 +92,10 @@ async function openDevice(browser, base, cloud, opts) {
       const expected = url.searchParams.get('updated_at');
       if (!expected) { cloud.blindWrite = true; return route.abort(); }
       if (expected !== 'eq.' + cloud.version) return json([]);
+      if (cloud.maxSeries && req.postDataJSON().data.m.length > cloud.maxSeries) {
+        cloud.rejected = (cloud.rejected || 0) + 1;
+        return route.fulfill({ status: 413, headers, contentType: 'application/json', body: '{"code":"PT413","message":"collection_too_large"}' });
+      }
       cloud.writes++;
       cloud.write(req.postDataJSON().data);
       if (cloud.loseResponse) { cloud.loseResponse = false; return route.abort(); }
@@ -387,6 +391,21 @@ const PUSH_WAIT = 2100; // Sync-Verzögerung (1500 ms) plus Puffer
     await d.page.waitForTimeout(600);
     assert.match(await d.toast(), /Nicht wiederhergestellt/);
     assert.deepStrictEqual(await d.titles(), ['Alpha', 'Gamma']);
+    assert.strictEqual(await d.dirty(), false);
+  });
+
+  await test('Zu große Sammlung: Hinweis, nichts geht verloren, nach dem Löschen wird gesendet', sample(), {}, async (d, cloud) => {
+    cloud.maxSeries = 3;
+    await d.add('Zu viel');
+    await d.page.waitForTimeout(PUSH_WAIT);
+    assert.strictEqual(cloud.rejected, 1);
+    assert.match(await d.status(), /zu groß/);
+    assert.match(await d.toast(), /zu groß/);
+    assert.deepStrictEqual((await d.titles()).sort(), ['Alpha', 'Beta', 'Gamma', 'Zu viel']);
+    assert.strictEqual(await d.dirty(), true);
+    await d.page.evaluate(() => { openEdit('b'); doDelete(); });
+    await d.page.waitForTimeout(PUSH_WAIT);
+    assert.deepStrictEqual(cloud.titles().sort(), ['Alpha', 'Gamma', 'Zu viel']);
     assert.strictEqual(await d.dirty(), false);
   });
 
