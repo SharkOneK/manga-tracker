@@ -1842,6 +1842,7 @@ function renderImportExport() {
       <button class="add-btn export-json-btn" data-action="export-json">💾 JSON-Backup</button>
       <button class="add-btn import-json-btn" data-action="trigger-import">📂 Importieren</button>
       <button class="add-btn export-obsidian-btn" data-action="export-obsidian">📦 Obsidian-Export (ZIP)</button>
+      ${canWriteCloud() ? '<button class="add-btn history-btn" data-action="open-history">🕘 Ältere Stände</button>' : ''}
     </div>
     <p class="import-export-note">Vor dem Import wird automatisch ein lokales Backup heruntergeladen. Supabase bleibt die einzige Cloud-Sync-Lösung.</p>
   </div>`;
@@ -2019,6 +2020,136 @@ async function handleImportFile(input) {
 
   render();
   toast(`✅ ${entries.length} Serien importiert`);
+}
+
+// ─── Ältere Stände (Phase 90) ─────────────────────────────────────────────
+// Die Datenbank hebt bei jeder Änderung den vorherigen Stand auf. Wiederherstellen ist
+// eine normale Änderung dieses Geräts: Sie läuft durch den Abgleich, und der Stand
+// davor wird dabei selbst aufgehoben. Regeln: docs/cloud-sync.md
+let _historyView = null; // geöffneter Stand: { id, savedAt, data }
+let _historyRequest = 0; // verwirft Antworten, die nach Schließen/Weiterklicken eintreffen
+let _historyBusy = false;
+
+function historyDateLabel(iso) {
+  return new Date(iso).toLocaleString('de-DE', {
+    weekday: 'short', day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit',
+  });
+}
+
+// Was ein älterer Stand gegenüber dem heutigen anders hat.
+function compareWithVersion(current, old) {
+  const now = new Map(current.m.map(m => [m.id, m]));
+  const then = new Map(old.m.map(m => [m.id, m]));
+  return {
+    missing: old.m.filter(m => !now.has(m.id)),
+    added: current.m.filter(m => !then.has(m.id)),
+    changed: old.m.filter(m => now.has(m.id) && !SyncMerge.same(m, now.get(m.id))),
+  };
+}
+
+function setHistoryBody(html) {
+  document.getElementById('history-body').innerHTML = html;
+}
+
+function openHistory() {
+  if (!canWriteCloud()) return;
+  const ov = document.getElementById('history-overlay');
+  ov.classList.remove('hidden');
+  ov.style.display = 'flex';
+  return showHistoryList();
+}
+
+function closeHistory() {
+  _historyRequest++;
+  _historyView = null;
+  const ov = document.getElementById('history-overlay');
+  ov.style.display = 'none';
+  ov.classList.add('hidden');
+}
+
+async function showHistoryList() {
+  const request = ++_historyRequest;
+  _historyView = null;
+  setHistoryBody('<p class="history-note">Lade ältere Stände…</p>');
+  let versions;
+  try { versions = await SupabaseAdapter.fetchCollectionVersions(); }
+  catch (e) {
+    console.warn('Ältere Stände nicht ladbar:', e && e.message);
+    if (request === _historyRequest) setHistoryBody('<p class="history-note">⚠️ Ältere Stände konnten nicht geladen werden. Bist du online?</p>');
+    return;
+  }
+  if (request !== _historyRequest) return;
+  if (!versions.length) {
+    setHistoryBody('<p class="history-note">Noch keine älteren Stände. Ab der nächsten Änderung an deiner Sammlung wird der Stand davor hier aufgehoben.</p>');
+    return;
+  }
+  setHistoryBody(`<p class="history-note">Tippe auf einen Stand, um zu sehen, was sich seitdem geändert hat. Dabei wird noch nichts wiederhergestellt.</p>
+    <div class="history-list">${versions.map(v => `
+      <button class="history-row" data-action="show-history-version" data-version-id="${escapeHtml(v.id)}" data-saved-at="${escapeHtml(v.saved_at)}">
+        <span>${escapeHtml(historyDateLabel(v.saved_at))}</span><span class="history-count">${escapeHtml(v.series_count)} Serien</span>
+      </button>`).join('')}</div>`);
+}
+
+function historyTitles(label, entries) {
+  if (!entries.length) return '';
+  const shown = entries.slice(0, 15).map(m => m.title).join(', ');
+  const rest = entries.length > 15 ? ` und ${entries.length - 15} weitere` : '';
+  return `<p class="history-diff"><strong>${escapeHtml(`${label} (${entries.length}):`)}</strong> ${escapeHtml(shown + rest)}</p>`;
+}
+
+async function showHistoryVersion(id, savedAt) {
+  const request = ++_historyRequest;
+  const back = '<button class="history-back" data-action="show-history-list">← Alle Stände</button>';
+  setHistoryBody(back + '<p class="history-note">Lade Stand…</p>');
+  let data = null;
+  try { data = await SupabaseAdapter.fetchCollectionVersionData(id); }
+  catch (e) { console.warn('Älterer Stand nicht ladbar:', e && e.message); }
+  if (request !== _historyRequest) return;
+  if (!data || !validateDatabase(data)) {
+    setHistoryBody(back + '<p class="history-note">⚠️ Dieser Stand konnte nicht geladen werden.</p>');
+    return;
+  }
+  _historyView = { id, savedAt, data };
+  const diff = compareWithVersion(db, data);
+  const same = !diff.missing.length && !diff.added.length && !diff.changed.length;
+  setHistoryBody(`${back}
+    <h3 class="history-heading">Stand vom ${escapeHtml(historyDateLabel(savedAt))}</h3>
+    ${same ? '<p class="history-note">Dieser Stand entspricht deiner heutigen Sammlung.</p>' : `
+      ${historyTitles('Seitdem gelöscht', diff.missing)}
+      ${historyTitles('Seitdem hinzugefügt', diff.added)}
+      ${historyTitles('Seitdem geändert', diff.changed)}
+      <div class="history-actions">
+        ${diff.missing.length ? '<button class="btn-full btn-save" data-action="restore-missing">Nur gelöschte Serien zurückholen</button>' : ''}
+        <button class="btn-full btn-cancel-full" data-action="restore-version">Ganzen Stand wiederherstellen</button>
+      </div>
+      <p class="history-note">Auch das lässt sich zurückdrehen: Der heutige Stand wird vorher aufgehoben.</p>`}`);
+}
+
+async function restoreHistory(onlyMissing) {
+  const view = _historyView;
+  if (!view || _historyBusy || !canWriteCloud()) return;
+  const label = historyDateLabel(view.savedAt);
+  if (!confirm(onlyMissing
+    ? `Gelöschte Serien aus dem Stand vom ${label} zurückholen? Alles andere bleibt, wie es ist.`
+    : `Die ganze Sammlung auf den Stand vom ${label} zurücksetzen? Spätere Änderungen werden dabei ersetzt.`)) return;
+  _historyBusy = true;
+  try {
+    // Erst abgleichen: nur was in der Cloud steht, kann dort als älterer Stand aufgehoben werden.
+    if (await loadFromCloud() !== 'ok') {
+      toast('⚠️ Nicht wiederhergestellt – dafür brauchst du eine Verbindung zur Cloud');
+      return;
+    }
+    const old = JSON.parse(JSON.stringify(view.data));
+    absorbOtherTab();
+    const missing = compareWithVersion(db, old).missing;
+    applyCollection(onlyMissing ? Object.assign({}, db, { m: db.m.concat(missing) }) : old);
+    normalizeLoadedCollection();
+    persist();
+    closeHistory();
+    render();
+    const done = onlyMissing ? `${missing.length} Serie(n) zurückgeholt` : `Stand vom ${label} wiederhergestellt`;
+    toast(await pushCloud() === 'ok' ? `✅ ${done}` : `✅ ${done} – wird gesendet, sobald die Cloud erreichbar ist`);
+  } finally { _historyBusy = false; }
 }
 
 // C) Obsidian/SharkMind ZIP-Export
@@ -5174,6 +5305,9 @@ function bindStaticEvents() {
   document.getElementById('overlay')?.addEventListener('click', overlayClick);
   document.getElementById('release-preview-overlay')?.addEventListener('click', overlayClickReleasePreview);
   document.getElementById('account-overlay')?.addEventListener('click', overlayClickAccount);
+  document.getElementById('history-overlay')?.addEventListener('click', function(event) {
+    if (event.target === event.currentTarget) closeHistory();
+  });
   document.getElementById('import-file-input')?.addEventListener('change', function(event) {
     handleImportFile(event.target);
   });
@@ -5287,6 +5421,24 @@ function bindDelegatedEvents() {
         break;
       case 'trigger-import':
         triggerImport();
+        break;
+      case 'open-history':
+        openHistory();
+        break;
+      case 'close-history':
+        closeHistory();
+        break;
+      case 'show-history-list':
+        showHistoryList();
+        break;
+      case 'show-history-version':
+        showHistoryVersion(Number(target.dataset.versionId), target.dataset.savedAt);
+        break;
+      case 'restore-missing':
+        restoreHistory(true);
+        break;
+      case 'restore-version':
+        restoreHistory(false);
         break;
       case 'export-obsidian':
         exportObsidian();

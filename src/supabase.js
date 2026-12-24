@@ -402,6 +402,28 @@
     return { publicDataWritten: publicData !== undefined, via: 'session', version: rows[0].updated_at || null };
   }
 
+  // Phase 90: ältere Stände der eigenen Sammlung (docs/cloud-sync.md). Die Tabelle
+  // ist nur über diese beiden RPCs lesbar.
+  async function callOwnerRpc(url, body) {
+    var token = await ensureFreshAccessToken();
+    if (!token) throw new Error('Nicht angemeldet — bitte einloggen.');
+    return requestJson(url, sessionHeaders(token), {
+      method: 'POST',
+      headers: Object.assign({}, sessionHeaders(token), { 'Content-Type': 'application/json' }),
+      body: JSON.stringify(body),
+    });
+  }
+
+  async function fetchCollectionVersions() {
+    var rows = await callOwnerRpc(SUPA_RPC + '/list_my_collection_versions', {});
+    return Array.isArray(rows) ? rows : [];
+  }
+
+  function fetchCollectionVersionData(versionId) {
+    var body = { version_id: versionId };
+    return callOwnerRpc(SUPA_RPC + '/get_my_collection_version', body);
+  }
+
   // Phase 86: Self-Service-Erstellung der eigenen Sammlung. INSERT auf
   // public.collections ist fuer anon/authenticated entzogen; die SECURITY-DEFINER-RPC
   // create_my_collection() ist der einzige Entstehungspfad und legt pro auth.uid()
@@ -441,6 +463,8 @@
     fetchCollection: fetchCollection,
     fetchCollectionVersion: fetchCollectionVersion,
     fetchPublicCollection: fetchPublicCollection,
+    fetchCollectionVersions: fetchCollectionVersions,
+    fetchCollectionVersionData: fetchCollectionVersionData,
     patchCollection: patchCollection,
     createMyCollection: createMyCollection,
     hasValidSession: hasValidSession,
