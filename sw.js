@@ -20,7 +20,8 @@
 // Bump auf v14 — Schalter „Sammlung privat“ (index.html, app.js, supabase.js, styles.css).
 // Bump auf v15 — Ältere Stände wiederherstellen (index.html, app.js, supabase.js,
 // styles.css).
-const CACHE_VERSION = 'mt-pwa-v15';
+// Bump auf v16 — Fehlerbehebungen in app.js (Lesedaten, Cover, Filter, Status, Import).
+const CACHE_VERSION = 'mt-pwa-v16';
 
 // App-Shell: statische Dateien, die nach dem ersten Online-Besuch offline
 // verfügbar sein sollen. Relative Pfade (./…) damit GitHub-Pages-Sub-Pfad
