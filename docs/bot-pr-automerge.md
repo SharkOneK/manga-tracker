@@ -108,19 +108,35 @@ ist immer ein Deny.
   `summary.blockedOrUnmapped` **darf** > 0 sein — andernfalls entstünde derselbe Deadlock wie
   in Audit-Befund 2 (blockierte Serien sind der Normalfall).
 
-## Merge-Aufruf und `allow_auto_merge`
+## Merge erst nach grünen Prüfungen
 
-Im Repository ist `allow_auto_merge` **deaktiviert** (gemessen am 2026-09-26:
-`gh api repos/SharkOneK/manga-tracker --jq .allow_auto_merge` → `false`). `gh pr merge --auto`
-kann deshalb keinen echten Auto-Merge aktivieren; dass die Volume-Count-PRs trotzdem gemergt
-wurden, beruht auf dem Sofort-Merge-Verhalten von `gh` bei bereits mergefähigen PRs (bei
-`GITHUB_TOKEN`-erzeugten Bot-PRs laufen keine `pull_request`-Workflows, der PR ist sofort „clean").
+Für PRs, die mit dem `GITHUB_TOKEN` erstellt werden, führt GitHub `ci.yml` und `codeql.yml`
+nicht automatisch aus. Früher wurden Bot-PRs deshalb wenige Sekunden nach dem Anlegen ungeprüft
+gemerged. Jetzt übernimmt `scripts/merge-bot-pr.js` den letzten Schritt, sobald das Gate
+zugestimmt hat:
 
-Alle drei Merge-Steps rufen daher `--auto` auf und fallen bei Fehlschlag explizit auf einen
-direkten Squash-Merge zurück. Bewusst **ohne** `continue-on-error`: schlägt auch der
-Direkt-Merge fehl (z. B. wegen Branch-Protection), wird der Job rot und sichtbar, statt still
-zu hängen. Wird `allow_auto_merge` in den Repo-Settings aktiviert, greift automatisch wieder
-der echte Auto-Merge-Pfad — empfohlen, aber ein manueller Schritt außerhalb des Repos.
+1. CI und CodeQL per `workflow_dispatch` auf dem PR-Branch starten (dafür `actions: write`).
+2. Warten, bis beide Läufe grün sind (höchstens 20 Minuten).
+3. Genau den vom Gate geprüften Commit per Squash mergen.
+
+Ist eine Prüfung rot, bleibt der PR offen, der Job wird rot und `main` unverändert. Der nächste
+Tageslauf versucht es erneut. PRs, die ein Mensch merged (Script-Drift, Supabase-Snapshot,
+Phase 39e), bekommen dieselben Prüfungen über `--checks-only`.
+
+## Schutz von `main`
+
+Ein Repository-Ruleset verlangt für `main` einen Pull Request sowie grüne Checks
+`lint-and-validate` und `Analyze JavaScript (javascript-typescript)`. Direkte Pushes,
+Force-Pushes und das Löschen sind gesperrt, eine Freigabe durch eine zweite Person ist nicht
+nötig. Werden die Jobs umbenannt, muss das Ruleset (Settings → Rules) mitgezogen werden, sonst
+lässt sich nichts mehr mergen. Branches müssen vor dem Merge nicht auf dem neuesten Stand von
+`main` sein, damit sich die täglichen Abläufe nicht gegenseitig blockieren.
+
+## Fremde Aktionen
+
+Alle Aktionen sind auf einen vollständigen Commit festgelegt, die Version steht als Kommentar
+dahinter. Dependabot aktualisiert beides wöchentlich. `scripts/test-workflow-security.js`
+schlägt fehl, wenn eine Aktion nur per Versionsname eingebunden wird.
 
 ## Tests
 
@@ -128,4 +144,6 @@ der echte Auto-Merge-Pfad — empfohlen, aber ein manueller Schritt außerhalb d
   Dokumenten (kein Git, kein Netz).
 - `node scripts/test-automerge-gate.js` — Release-Cache-Gate inkl. Queue-Key-Regeln.
 
-Beide laufen in `node scripts/run-all-checks.js` und in den jeweiligen Workflows.
+- `node scripts/test-workflow-security.js` — feste Commits, Merge nur nach grünen Prüfungen.
+
+Alle laufen in `node scripts/run-all-checks.js`, die Gate-Tests zusätzlich in den jeweiligen Workflows.

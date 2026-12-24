@@ -88,7 +88,7 @@ Der PR-Body enthält eine Zusammenfassung aus `data/release-cache-pipeline-repor
 
 ## Auto-Merge
 
-Es gibt keinen zusätzlichen Feature-Schalter: Auto-Merge wird versucht, sobald das Gate (`steps.automerge_gate.outputs.allowed == 'true'`) den PR freigibt. Schlägt `gh pr merge --auto` fehl (`allow_auto_merge` ist im Repo deaktiviert, siehe unten), fällt der Step auf einen direkten Squash-Merge zurück — Autorität über den Merge bleibt in jedem Fall das Gate, nicht `--auto`.
+Es gibt keinen zusätzlichen Feature-Schalter: Sobald das Gate (`steps.automerge_gate.outputs.allowed == 'true'`) den PR freigibt, startet `scripts/merge-bot-pr.js` CI und CodeQL auf dem PR-Commit und merged nur bei grünem Ergebnis (siehe [`docs/bot-pr-automerge.md`](bot-pr-automerge.md)).
 
 Zusätzlich muss der Report `autoMergeEligible: true` enthalten. Das ist seit Phase 83 nur der Fall, wenn:
 

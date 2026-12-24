@@ -13,6 +13,7 @@ on:
         default: 'false'
 
 permissions:
+  actions: write
   contents: write
   pull-requests: write
 
@@ -31,10 +32,10 @@ jobs:
 
     steps:
       - name: Checkout
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
       - name: Setup Node.js
-        uses: actions/setup-node@v7
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version: '24'
 
@@ -98,7 +99,8 @@ jobs:
 
       - name: Create PR (no auto-merge)
         if: steps.changes.outputs.changed == 'true'
-        uses: peter-evans/create-pull-request@v8
+        id: cpr
+        uses: peter-evans/create-pull-request@197560e40247a4a511e4a792e6dbcfbcabd37b03 # v8
         with:
           token: ${{ secrets.GITHUB_TOKEN }}
           commit-message: "chore: refresh phase 39e sync + coverage artifacts"
@@ -110,6 +112,13 @@ jobs:
           add-paths: |
             data/release-source-review-queue-sync-report.json
             data/release-source-review-queue-coverage.json
+
+      - name: Start checks for manual review PR
+        if: steps.cpr.outputs.pull-request-number != ''
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PR: ${{ steps.cpr.outputs.pull-request-number }}
+        run: node scripts/merge-bot-pr.js --pr "$PR" --branch automated/phase39e-review-queue-sync --checks-only
 
   notify:
     name: Send failure status mail
@@ -154,7 +163,7 @@ jobs:
       - name: Send failure mail
         if: steps.mail_config.outputs.enabled == 'true'
         continue-on-error: true
-        uses: dawidd6/action-send-mail@v22
+        uses: dawidd6/action-send-mail@67ce3558d613188179559c61d3565140cf389968 # v22
         with:
           server_address: ${{ secrets.MAIL_HOST }}
           server_port: ${{ vars.MAIL_PORT }}
