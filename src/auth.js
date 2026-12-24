@@ -272,11 +272,19 @@
     var outBtn = el('button', { type: 'button', class: 'auth-btn auth-btn-soft' }, '↩ Abmelden');
     outBtn.addEventListener('click', async function () {
       outBtn.disabled = true; setStatus(container, 'Abmelden …');
+      // Abmelden löscht die lokale Kopie → ungesendete Änderungen vorher sichern.
+      var synced = !window.MangaTrackerSync || await window.MangaTrackerSync.flush();
+      if (!synced && !window.confirm('Es gibt Änderungen, die noch nicht in der Cloud gespeichert sind. Beim Abmelden gehen sie verloren.\n\nTrotzdem abmelden?')) {
+        outBtn.disabled = false; setStatus(container, 'Nicht abgemeldet — Änderungen sind noch auf diesem Gerät.');
+        return;
+      }
       try { await signOut(); } catch (_) {}
       // Phase 51 (Etappe 7): strict gate — clear local owner data on logout so the
       // collection is not visible without a session. Reload into the locked state.
       try {
         localStorage.removeItem('mtDE');
+        localStorage.removeItem('mtSyncBase');
+        localStorage.removeItem('mtSyncDirty');
         localStorage.removeItem('mtCollId');
         localStorage.removeItem('mtCollectionClaimed');
       } catch (_) {}

@@ -366,7 +366,7 @@ console.log('\nPhase 27b - Public Projection/RLS Tests\n');
   });
   await runTest('src/app.js verdrahtet Cloud-Push und Public-View mit public_data-Pfad', function() {
     const appJs = fs.readFileSync(appJsPath, 'utf8');
-    assert.ok(appJs.includes('SupabaseAdapter.patchCollection(_collId, db, buildPublicCollectionData(db))'));
+    assert.ok(appJs.includes('SupabaseAdapter.patchCollection(collId, snapshot, buildPublicCollectionData(snapshot), version)'));
     assert.ok(appJs.includes('SupabaseAdapter.fetchPublicCollection(_viewColl)'));
     const supabaseJs = fs.readFileSync(supabaseJsPath, 'utf8');
     assert.ok(supabaseJs.includes('collection_public_projection'));

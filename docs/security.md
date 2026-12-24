@@ -40,13 +40,13 @@ Header, der eines mitsendet — siehe Ist-Stand unten.
 - Der Client hält die Session im `localStorage` und holt vor jedem privilegierten Request
   ein frisches Access-Token über `ensureFreshAccessToken()` (`src/supabase.js:126`), das bei
   Bedarf per Refresh-Token erneuert wird. Aufrufer sind u. a. `fetchCollection()`
-  (`src/supabase.js:183`), `submitReleaseIntakeCandidate()` (`src/supabase.js:220`),
-  `submitMangaCatalogCandidate()` (`src/supabase.js:294`) und `patchCollection()`
-  (`src/supabase.js:371`). Liefert die Funktion `null`, gilt der Nutzer als nicht
+  (`src/supabase.js:188`), `submitReleaseIntakeCandidate()` (`src/supabase.js:240`),
+  `submitMangaCatalogCandidate()` (`src/supabase.js:314`) und `patchCollection()`
+  (`src/supabase.js:394`). Liefert die Funktion `null`, gilt der Nutzer als nicht
   angemeldet — es gibt keinen automatischen Token-Fallback mehr.
 
 **Ist-Stand (Phase 84)**: Der aktive Schreibpfad ist wie oben beschrieben session-only, ohne
-Token-Fallback — `patchCollection()` (`src/supabase.js:371`) hängt ausschließlich an
+Token-Fallback — `patchCollection()` (`src/supabase.js:394`) hängt ausschließlich an
 `ensureFreshAccessToken()` und wirft ohne gültiges Session-Token. Bis Phase 83 lagen im
 Client-Code zusätzlich inerte Reste des früheren Owner-Token-Modells (Adopt-Funktion,
 Token-Header, Wrapper-Variablen); Phase 84 hat sie entfernt, statt sie ersatzlos stehen zu
@@ -65,14 +65,14 @@ lassen (Audit-Befund 22):
   gesetzt, nicht mehr über einen Adopt-Link.
 - `anonHeaders()` (`src/supabase.js:50-55`) ersetzt die frühere `headers(ownerToken, write)` —
   es gibt keinen `x-owner-token`-Zweig mehr, nur noch `apikey` + `Authorization` mit dem
-  publishable Key (einziger Aufrufer: `fetchPublicCollection()`, `src/supabase.js:195`).
+  publishable Key (einziger Aufrufer: `fetchPublicCollection()`, `src/supabase.js:215`).
 
 Diese Bereinigung war nicht nur kosmetisch: Der alte Import-Sync-Gate in `handleImportFile()`
-(`src/app.js:2340`) prüfte `if (_collId && _ownerToken)` — für reine Session-Nutzer
+(`src/app.js:2554`) prüfte `if (_collId && _ownerToken)` — für reine Session-Nutzer
 (Passkey/E-Mail-OTP, kein Adopt-Link) war `_ownerToken` immer `null`, wodurch der Cloud-Sync
 nach einem Import **still übersprungen** wurde, obwohl der Erfolgs-Toast erschien (stiller
 Datenverlust, Audit-Befund 22). Seit Phase 84 entscheidet die reine Funktion
-`importSyncDecision(mode, collId)` (`src/app.js:2400`, aufgerufen mit `getAppMode()` und
+`importSyncDecision(mode, collId)` (`src/app.js:2614`, aufgerufen mit `getAppMode()` und
 `_collId`) dreiwertig: `'sync'` löst `pushCloud()` aus, `'no-collection'` zeigt einen
 Hinweis-Toast statt stillem Skip, `'skip'` verhindert jeden Schreibversuch außerhalb von
 `cloud-owner-edit`. `canWriteCloud()` bleibt am Aufrufort zusätzlich als zweiter Gürtel stehen.
@@ -131,8 +131,8 @@ eine Spalte `created_at`
 (`supabase/migrations/20261002_phase86_create_my_collection.sql:58`) — bewusst **ohne**
 jeden Grant, also für `anon`/`authenticated` unsichtbar.
 
-Clientseitig rufen `createMyCollection()` (`src/supabase.js:396`) und
-`startOwnCollection()` (`src/app.js:1610`) diesen Pfad auf; der Button dafür steht im
+Clientseitig rufen `createMyCollection()` (`src/supabase.js:420`) und
+`startOwnCollection()` (`src/app.js:1813`) diesen Pfad auf; der Button dafür steht im
 Banner `id="no-collection-banner"` (`index.html:99`), das ausschließlich im Zustand
 „angemeldet, aber noch keine Sammlung" sichtbar ist.
 
@@ -179,7 +179,7 @@ Das ist eine bewusste Entscheidung (Annahme A3 der Phase-86-Spec: ohne Sichtbark
 wäre ein privater Default ein toter Teilen-Link), aber eine, die der Nutzer vor dem Klick
 wissen soll — deshalb nennen sowohl der Banner-Text `id="no-collection-banner"`
 (`index.html:99`) als auch der Erfolgs-Toast in `createCollectionFeedback()`
-(`src/app.js:1537`) die öffentliche Lesbarkeit ausdrücklich. Ein
+(`src/app.js:1740`) die öffentliche Lesbarkeit ausdrücklich. Ein
 Sichtbarkeits-Umschalter bleibt Backlog-Kandidat.
 
 ## RPC-Rechte
@@ -268,12 +268,12 @@ style-src 'self'; upgrade-insecure-requests;
 ## PWA und Service Worker
 
 Seit Phase 69 liefert `sw.js` einen Service Worker aus, Phase 73 hat ihn an die erweiterte
-CSP angepasst. Aktuell: `CACHE_VERSION = 'mt-pwa-v8'` (Phase 83: neu erzeugte `vendor/jszip.min.js` samt neuem SRI-Hash).
+CSP angepasst. Aktuell: `CACHE_VERSION = 'mt-pwa-v12'` (Cloud-Abgleich ohne Datenverlust).
 
-- Non-GET-Requests werden nie abgefangen — `request.method !== 'GET'` (`sw.js:78`) führt zu
+- Non-GET-Requests werden nie abgefangen — `request.method !== 'GET'` (`sw.js:81`) führt zu
   `return` — Supabase-Writes und RPC-POSTs laufen am Service Worker vorbei.
 - Cross-Origin-Requests werden durchgelassen — `url.origin !== self.location.origin`
-  (`sw.js:92`) führt ebenfalls zu `return`: Supabase-Antworten und Auth-Token werden dadurch
+  (`sw.js:95`) führt ebenfalls zu `return`: Supabase-Antworten und Auth-Token werden dadurch
   **niemals** gecacht.
 - `data/*.json` läuft Network-First mit Cache-Fallback, die App-Shell (`index.html` und
   statische Assets) läuft Cache-First.

@@ -147,8 +147,13 @@
   // Lets a fresh browser (valid session but no adopt link / owner token) find which
   // collection to load. Returns [] when not signed in or none owned.
   async function fetchMyCollectionIds() {
-    var token = getStoredAccessToken();
-    if (!token) return [];
+    var token = await ensureFreshAccessToken();
+    if (!token) {
+      // Angemeldet, aber Sitzung nicht erneuerbar (z. B. offline): das ist nicht
+      // dasselbe wie „keine Sammlung vorhanden".
+      if (hasSession()) throw new Error('Sitzung konnte nicht erneuert werden.');
+      return [];
+    }
     var rows = await requestJson(SUPA_RPC + '/get_my_collection_ids', sessionHeaders(token), {
       method: 'POST',
       headers: Object.assign({}, sessionHeaders(token), { 'Content-Type': 'application/json' }),
@@ -190,6 +195,21 @@
       headers: Object.assign({}, sessionHeaders(token), { 'Content-Type': 'application/json' }),
       body: JSON.stringify({ collection_id: collId }),
     });
+  }
+
+  // Version (updated_at) der eigenen Sammlung. Ein Datenbank-Trigger setzt sie bei
+  // jedem Schreibvorgang neu, auch wenn eine ältere App-Version schreibt.
+  async function fetchCollectionVersion(collId) {
+    var token = await ensureFreshAccessToken();
+    if (!token) throw new Error('Nicht angemeldet — bitte einloggen.');
+    var rows = await requestJson(
+      SUPA_REST + '?id=eq.' + encodeURIComponent(collId) + '&select=updated_at',
+      sessionHeaders(token),
+      { headers: sessionHeaders(token), cache: 'no-store' }
+    );
+    var version = firstCollectionField(rows, 'updated_at');
+    if (!version) throw new Error('Version der Sammlung nicht lesbar.');
+    return version;
   }
 
   async function fetchPublicCollection(collId) {
@@ -348,12 +368,14 @@
   // Phase 51 (Etappe 7): session PATCH via the auth.uid() RLS policy. Uses
   // return=representation to count updated rows; 0 rows means the row is not owned
   // by this user (not claimed) — surfaced as an error, never a silent no-op write.
-  async function sessionPatch(collId, accessToken, payload) {
-    // select=id limits the returned representation to the id column, which the
+  // With expectedVersion the write only happens if the row still has that updated_at.
+  async function sessionPatch(collId, accessToken, payload, expectedVersion) {
+    // select=id,updated_at limits the returned representation to columns which the
     // authenticated role IS allowed to read. Returning the full row would include
     // the private `data` column (no SELECT grant for authenticated) → permission
     // denied. We still get the updated-row count for the 0-row check.
-    var r = await fetch(SUPA_REST + '?id=eq.' + collId + '&select=id', {
+    var filter = '?id=eq.' + collId + (expectedVersion ? '&updated_at=eq.' + encodeURIComponent(expectedVersion) : '');
+    var r = await fetch(SUPA_REST + filter + '&select=id,updated_at', {
       method: 'PATCH',
       headers: {
         apikey: SUPA_KEY,
@@ -365,17 +387,19 @@
     });
     if (!r.ok) throw httpError(r.status, await r.text());
     var rows = await r.json();
-    return Array.isArray(rows) ? rows.length : 0;
+    return Array.isArray(rows) ? rows : [];
   }
 
-  async function patchCollection(collId, data, publicData) {
+  // Returns { conflict: true } when expectedVersion is outdated (nothing was written).
+  async function patchCollection(collId, data, publicData, expectedVersion) {
     // Phase 51 (Etappe 7): session-only. No owner-token fallback anymore.
     var token = await ensureFreshAccessToken();
     if (!token) throw new Error('Nicht angemeldet — bitte einloggen.');
     var payload = (publicData !== undefined) ? { data: data, public_data: publicData } : { data: data };
-    var n = await sessionPatch(collId, token, payload);
-    if (n < 1) throw new Error('Sammlung nicht dem angemeldeten Konto zugeordnet (0 Zeilen).');
-    return { publicDataWritten: publicData !== undefined, via: 'session' };
+    var rows = await sessionPatch(collId, token, payload, expectedVersion);
+    if (rows.length < 1 && expectedVersion) return { conflict: true };
+    if (rows.length < 1) throw new Error('Sammlung nicht dem angemeldeten Konto zugeordnet (0 Zeilen).');
+    return { publicDataWritten: publicData !== undefined, via: 'session', version: rows[0].updated_at || null };
   }
 
   // Phase 86: Self-Service-Erstellung der eigenen Sammlung. INSERT auf
@@ -415,6 +439,7 @@
     clearLegacyOwnerToken: clearLegacyOwnerToken,
     getStoredCollectionId: getStoredCollectionId,
     fetchCollection: fetchCollection,
+    fetchCollectionVersion: fetchCollectionVersion,
     fetchPublicCollection: fetchPublicCollection,
     patchCollection: patchCollection,
     createMyCollection: createMyCollection,
