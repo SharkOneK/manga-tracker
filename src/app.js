@@ -1206,7 +1206,7 @@ function startOwnCollectionIntent(mode, collId) {
 function createCollectionFeedback(result) {
   switch (result) {
     case 'created':
-      return { ok: true,  toast: '✨ Deine Sammlung ist angelegt — Einträge sind über den Teilen-Link öffentlich lesbar.' };
+      return { ok: true,  toast: '✨ Deine Sammlung ist angelegt — sie ist öffentlich lesbar, über 🔗 stellst du sie privat.' };
     case 'exists':
       return { ok: true,  toast: 'ℹ️ Du hast schon eine Sammlung — sie wird geladen.' };
     case 'rate_limited':
@@ -1257,8 +1257,64 @@ function applyLockedState() {
   setSyncStatus('🔒', 'Anmeldung erforderlich');
 }
 
-function shareProfile() {
+// ─── Teilen & Sichtbarkeit ────────────────────────────────────────────────
+// Der Schalter zeigt nur, was die Datenbank bestätigt hat. Solange der Stand
+// unbekannt ist, sind Schalter und Teilen-Knopf gesperrt.
+let _visibilityRequest = 0;
+
+function renderVisibility(visibility, message) {
+  const known = visibility === 'public' || visibility === 'private';
+  const toggle = document.getElementById('visibility-private');
+  toggle.disabled = !known;
+  if (known) toggle.checked = visibility === 'private';
+  document.getElementById('btn-share-link').disabled = visibility !== 'public';
+  document.getElementById('visibility-status').textContent = message || (visibility === 'private'
+    ? '🔒 Nur du siehst deine Sammlung. Bereits geteilte Links zeigen nichts mehr an.'
+    : '🌐 Jeder kann deine Sammlung samt Lesestatus je Band abrufen. Notizen und Lesedaten bleiben privat.');
+}
+
+async function openShare() {
   if (!_collId) { toast('⚠️ Noch keine Sammlung erstellt'); return; }
+  const ov = document.getElementById('share-overlay');
+  ov.classList.remove('hidden');
+  ov.style.display = 'flex';
+  const request = ++_visibilityRequest;
+  renderVisibility(null, 'Sichtbarkeit wird geladen…');
+  try {
+    const visibility = await SupabaseAdapter.fetchCollectionVisibility(_collId);
+    if (request === _visibilityRequest) renderVisibility(visibility);
+  } catch (e) {
+    console.warn('Sichtbarkeit nicht ladbar:', e && e.message);
+    if (request === _visibilityRequest) renderVisibility(null, '⚠️ Sichtbarkeit konnte nicht geladen werden. Prüfe deine Verbindung und öffne das Fenster erneut.');
+  }
+}
+
+function closeShare() {
+  const ov = document.getElementById('share-overlay');
+  ov.style.display = 'none';
+  ov.classList.add('hidden');
+}
+
+function overlayClickShare(e) {
+  if (e.target === document.getElementById('share-overlay')) closeShare();
+}
+
+async function changeVisibility(makePrivate) {
+  const request = ++_visibilityRequest;
+  renderVisibility(null, 'Wird gespeichert…');
+  try {
+    const visibility = await SupabaseAdapter.setCollectionVisibility(_collId, makePrivate ? 'private' : 'public');
+    if (request === _visibilityRequest) renderVisibility(visibility);
+    toast(visibility === 'private' ? '🔒 Deine Sammlung ist jetzt privat' : '🌐 Deine Sammlung ist jetzt öffentlich');
+  } catch (e) {
+    // Die Antwort kann verloren gegangen sein, obwohl gespeichert wurde → neu nachsehen.
+    console.warn('Sichtbarkeit nicht gespeichert:', e && e.message);
+    toast('⚠️ Umstellen nicht bestätigt. Bitte Anzeige prüfen.');
+    if (request === _visibilityRequest) await openShare();
+  }
+}
+
+function shareProfile() {
   const base = window.location.origin + window.location.pathname;
   const url = `${base}?view=${_collId}`;
   if (navigator.share) {
@@ -1338,6 +1394,11 @@ async function loadViewCollection() {
   }
   try {
     const record = await SupabaseAdapter.fetchPublicCollection(_viewColl);
+    if (!record) {
+      // Die Datenbank unterscheidet bewusst nicht zwischen „privat" und „gibt es nicht".
+      document.getElementById('readonly-banner-text').textContent = '🔒 Diese Sammlung ist privat oder existiert nicht.';
+      return;
+    }
     if (record && Array.isArray(record.m)) {
       // Validierung VOR Übernahme: kaputte fremde Sammlung nicht rendern
       if (!validateDatabase(record)) {
@@ -5174,6 +5235,10 @@ function bindStaticEvents() {
   document.getElementById('overlay')?.addEventListener('click', overlayClick);
   document.getElementById('release-preview-overlay')?.addEventListener('click', overlayClickReleasePreview);
   document.getElementById('account-overlay')?.addEventListener('click', overlayClickAccount);
+  document.getElementById('share-overlay')?.addEventListener('click', overlayClickShare);
+  document.getElementById('visibility-private')?.addEventListener('change', function(event) {
+    changeVisibility(event.target.checked);
+  });
   document.getElementById('import-file-input')?.addEventListener('change', function(event) {
     handleImportFile(event.target);
   });
@@ -5194,6 +5259,12 @@ function bindDelegatedEvents() {
     switch (action) {
       case 'manual-sync':
         manualSync();
+        break;
+      case 'open-share':
+        openShare();
+        break;
+      case 'close-share':
+        closeShare();
         break;
       case 'share-profile':
         shareProfile();
@@ -5319,7 +5390,9 @@ bindDelegatedEvents();
 bindSyncLifecycle();
 // Phase 51 (Etappe 7): strict gate — without a session, do not render cached data.
 const _bootLocked = isLocked();
-if (_bootLocked) { db = { m: [] }; }
+// Ebenso in der öffentlichen Ansicht: sonst stünde dort die eigene lokale Sammlung,
+// auch wenn die aufgerufene privat ist.
+if (_bootLocked || _viewColl) { db = { m: [] }; }
 // Phase 60: Standard-viewMode für den Start-Tab anwenden (Boot ruft render() direkt,
 // nicht setTab) — der Start-Tab 'reading' startet damit in der Bändenansicht.
 applyDefaultViewMode();

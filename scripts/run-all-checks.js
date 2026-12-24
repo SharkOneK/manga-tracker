@@ -149,6 +149,7 @@ const SYNTAX_FILES = [
   'scripts/test-phase72-browser-integration.js',
   'scripts/test-manga-only-browser-integration.js',
   'scripts/test-sync-browser-integration.js',
+  'scripts/test-visibility-browser-integration.js',
   'scripts/test-sync-merge.js',
   'scripts/test-phase88-a11y-browser-integration.js',
   'scripts/test-phase89-a11y-dialogs-browser-integration.js',

@@ -51,7 +51,7 @@ function startOwnCollectionIntent(mode, collId) {
 function createCollectionFeedback(result) {
   switch (result) {
     case 'created':
-      return { ok: true,  toast: '✨ Deine Sammlung ist angelegt — Einträge sind über den Teilen-Link öffentlich lesbar.' };
+      return { ok: true,  toast: '✨ Deine Sammlung ist angelegt — sie ist öffentlich lesbar, über 🔗 stellst du sie privat.' };
     case 'exists':
       return { ok: true,  toast: 'ℹ️ Du hast schon eine Sammlung — sie wird geladen.' };
     case 'rate_limited':

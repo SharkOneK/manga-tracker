@@ -17,7 +17,8 @@
 // sync-merge.js). v11 wurde nie ausgeliefert.
 // Bump auf v13 — Bereich „Serien & Anime“ entfernt: index.html (CSP, Markup) und
 // app.js ändern sich, anilist-utils.js entfällt.
-const CACHE_VERSION = 'mt-pwa-v13';
+// Bump auf v14 — Schalter „Sammlung privat“ (index.html, app.js, supabase.js, styles.css).
+const CACHE_VERSION = 'mt-pwa-v14';
 
 // App-Shell: statische Dateien, die nach dem ersten Online-Besuch offline
 // verfügbar sein sollen. Relative Pfade (./…) damit GitHub-Pages-Sub-Pfad
