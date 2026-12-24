@@ -40,13 +40,13 @@ Header, der eines mitsendet — siehe Ist-Stand unten.
 - Der Client hält die Session im `localStorage` und holt vor jedem privilegierten Request
   ein frisches Access-Token über `ensureFreshAccessToken()` (`src/supabase.js:126`), das bei
   Bedarf per Refresh-Token erneuert wird. Aufrufer sind u. a. `fetchCollection()`
-  (`src/supabase.js:188`), `submitReleaseIntakeCandidate()` (`src/supabase.js:270`),
-  `submitMangaCatalogCandidate()` (`src/supabase.js:344`) und `patchCollection()`
-  (`src/supabase.js:424`). Liefert die Funktion `null`, gilt der Nutzer als nicht
+  (`src/supabase.js:188`), `submitReleaseIntakeCandidate()` (`src/supabase.js:272`),
+  `submitMangaCatalogCandidate()` (`src/supabase.js:346`) und `patchCollection()`
+  (`src/supabase.js:426`). Liefert die Funktion `null`, gilt der Nutzer als nicht
   angemeldet — es gibt keinen automatischen Token-Fallback mehr.
 
 **Ist-Stand (Phase 84)**: Der aktive Schreibpfad ist wie oben beschrieben session-only, ohne
-Token-Fallback — `patchCollection()` (`src/supabase.js:424`) hängt ausschließlich an
+Token-Fallback — `patchCollection()` (`src/supabase.js:426`) hängt ausschließlich an
 `ensureFreshAccessToken()` und wirft ohne gültiges Session-Token. Bis Phase 83 lagen im
 Client-Code zusätzlich inerte Reste des früheren Owner-Token-Modells (Adopt-Funktion,
 Token-Header, Wrapper-Variablen); Phase 84 hat sie entfernt, statt sie ersatzlos stehen zu
@@ -68,11 +68,11 @@ lassen (Audit-Befund 22):
   publishable Key (einziger Aufrufer: `fetchPublicCollection()`, `src/supabase.js:245`).
 
 Diese Bereinigung war nicht nur kosmetisch: Der alte Import-Sync-Gate in `handleImportFile()`
-(`src/app.js:2010`) prüfte `if (_collId && _ownerToken)` — für reine Session-Nutzer
+(`src/app.js:2016`) prüfte `if (_collId && _ownerToken)` — für reine Session-Nutzer
 (Passkey/E-Mail-OTP, kein Adopt-Link) war `_ownerToken` immer `null`, wodurch der Cloud-Sync
 nach einem Import **still übersprungen** wurde, obwohl der Erfolgs-Toast erschien (stiller
 Datenverlust, Audit-Befund 22). Seit Phase 84 entscheidet die reine Funktion
-`importSyncDecision(mode, collId)` (`src/app.js:2070`, aufgerufen mit `getAppMode()` und
+`importSyncDecision(mode, collId)` (`src/app.js:2076`, aufgerufen mit `getAppMode()` und
 `_collId`) dreiwertig: `'sync'` löst `pushCloud()` aus, `'no-collection'` zeigt einen
 Hinweis-Toast statt stillem Skip, `'skip'` verhindert jeden Schreibversuch außerhalb von
 `cloud-owner-edit`. `canWriteCloud()` bleibt am Aufrufort zusätzlich als zweiter Gürtel stehen.
@@ -131,8 +131,8 @@ eine Spalte `created_at`
 (`supabase/migrations/20261002_phase86_create_my_collection.sql:58`) — bewusst **ohne**
 jeden Grant, also für `anon`/`authenticated` unsichtbar.
 
-Clientseitig rufen `createMyCollection()` (`src/supabase.js:472`) und
-`startOwnCollection()` (`src/app.js:1326`) diesen Pfad auf; der Button dafür steht im
+Clientseitig rufen `createMyCollection()` (`src/supabase.js:474`) und
+`startOwnCollection()` (`src/app.js:1332`) diesen Pfad auf; der Button dafür steht im
 Banner `id="no-collection-banner"` (`index.html:99`), das ausschließlich im Zustand
 „angemeldet, aber noch keine Sammlung" sichtbar ist.
 
@@ -247,6 +247,32 @@ beide `security definer`, an `auth.uid()` gebunden und nur für `authenticated` 
 (`supabase/migrations/20261224_phase90_collection_versions.sql`). Einen RPC zum Ändern oder
 Löschen älterer Stände gibt es nicht. Aufbewahrung und Ablauf: `docs/cloud-sync.md`.
 
+## Grenzen gegen Missbrauch
+
+Durchgesetzt in der Datenbank (`supabase/migrations/20261224_phase92_abuse_limits.sql`).
+Die Werte stehen dort als Konstanten und lassen sich per Folgemigration ändern.
+
+| Was | Grenze | Darüber |
+|---|---|---|
+| Sammlung (`data` und `public_data`, je als Text) | 3 MB | Schreiben scheitert mit HTTP 413, die App zeigt einen Hinweis und behält die Änderung lokal |
+| Gespeicherte ältere Stände je Sammlung | 40 MB belegt | älteste Zwischenstände, dann älteste Tagesstände entfallen |
+| Neue Watchlist-Vorschläge je Konto | 50 in 24 Stunden, 200 offen | `rate_limited` |
+| Neue Katalog-Vorschläge je Konto | 500 in 24 Stunden, 2000 offen | `rate_limited` |
+| Titel, Verlag, Notiz, Link, Bandnummer | 200, 100, 500, 500 Zeichen, Band 1000 | `blocked` |
+
+Zum Vergleich: Die größte Sammlung hatte am 2026-12-24 rund 150 KB bei 82 Serien. Mit 50
+Sammlungen insgesamt (Phase 86) begrenzen diese Werte den Schaden je Konto. Sie
+garantieren nicht, dass viele Konten zusammen unter der Speichergrenze des
+Supabase-Tarifs bleiben.
+
+- **Gesperrt bleibt gesperrt:** Erneutes Einreichen ändert einen gesperrten Vorschlag nicht
+  mehr (`already_blocked`), auch nicht über den Queue-Import. Entsperren geht nur direkt in
+  der Datenbank.
+- **Protokoll:** Wiederholtes Senden desselben Vorschlags schreibt keinen neuen Eintrag in
+  `manga_catalog_audit_log`, solange keine Angaben dazukommen.
+- **Veröffentlichung:** `scripts/apply-release-intake-candidates.js` übernimmt höchstens 50
+  neue Vorschläge je Lauf in die öffentliche Watchlist, ohne eingereichte Notizen und Links.
+
 ## Client-Härtung
 
 Aktueller CSP-Ist-Stand, wörtlich aus `index.html:5` (`Content-Security-Policy`):
@@ -286,12 +312,12 @@ style-src 'self'; upgrade-insecure-requests;
 ## PWA und Service Worker
 
 Seit Phase 69 liefert `sw.js` einen Service Worker aus, Phase 73 hat ihn an die erweiterte
-CSP angepasst. Aktuell: `CACHE_VERSION = 'mt-pwa-v15'` (ältere Stände der Sammlung).
+CSP angepasst. Aktuell: `CACHE_VERSION = 'mt-pwa-v18'`.
 
-- Non-GET-Requests werden nie abgefangen — `request.method !== 'GET'` (`sw.js:78`) führt zu
+- Non-GET-Requests werden nie abgefangen — `request.method !== 'GET'` (`sw.js:79`) führt zu
   `return` — Supabase-Writes und RPC-POSTs laufen am Service Worker vorbei.
 - Cross-Origin-Requests werden durchgelassen — `url.origin !== self.location.origin`
-  (`sw.js:92`) führt ebenfalls zu `return`: Supabase-Antworten und Auth-Token werden dadurch
+  (`sw.js:93`) führt ebenfalls zu `return`: Supabase-Antworten und Auth-Token werden dadurch
   **niemals** gecacht.
 - `data/*.json` läuft Network-First mit Cache-Fallback, die App-Shell (`index.html` und
   statische Assets) läuft Cache-First.

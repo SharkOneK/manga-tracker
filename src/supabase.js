@@ -261,6 +261,8 @@
   //   'submitted'       — new pending row inserted in staging
   //   'updated'         — existing row updated (seen again)
   //   'already_adopted' — candidate already adopted into watchlist
+  //   'already_blocked' | 'already_duplicate' — decided earlier, stays that way
+  //   'rate_limited'    — per-account limit reached (docs/security.md)
   //   'blocked'         — RPC rejected the submission (validation failed)
   //   'error'           — network or unexpected error (non-fatal)
   var INTAKE_ALLOWED_FIELDS = new Set([
@@ -329,7 +331,7 @@
   //   origin       — Whitelist: browser | pending-queue | coverage-gap | watchlist | provider | manual | intake
   //
   // Returns { result: string } analog zu submitReleaseIntakeCandidate; zusaetzliche
-  // Werte: 'already_verified', 'already_rejected'.
+  // Werte: 'already_verified', 'already_rejected', 'already_blocked'.
   var CATALOG_INTAKE_ALLOWED_KEYS = [
     'p_series_title', 'p_publisher', 'p_volume_number',
     'p_source_url', 'p_source_key', 'p_release_date',

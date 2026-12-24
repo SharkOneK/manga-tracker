@@ -17,14 +17,17 @@ mehreren Geräten und Tabs. Code: `src/app.js` (Ablauf), `src/sync-merge.js`
 4. **Offener Bearbeiten-Dialog:** Solange er offen ist, wird kein Cloud-Stand übernommen.
 
 Gesendet wird 1,5 Sekunden nach der letzten Änderung, beim Wechsel in den Hintergrund,
-bei wiederhergestellter Verbindung und nach einem Fehler alle 30 Sekunden.
+bei wiederhergestellter Verbindung und nach einem Fehler alle 30 Sekunden. Ausnahme: Ist die Sammlung größer als 3 MB, lehnt die
+Datenbank sie mit HTTP 413 ab. Die App meldet das und versucht es erst bei der nächsten Änderung
+oder Rückkehr in die App erneut.
 
 ## Ältere Stände
 
 Der Trigger `collections_keep_version` hebt bei jeder Änderung an `data` den vorherigen
 Stand in `collection_versions` auf (Migration `20261224_phase90_collection_versions.sql`).
 Behalten werden je Sammlung alle Stände der letzten 48 Stunden (höchstens 200) und der
-letzte Stand jedes Tages für die 90 jüngsten Tage mit Änderungen.
+letzte Stand jedes Tages für die 90 jüngsten Tage mit Änderungen, zusammen höchstens 40 MB
+Speicher (Phase 92). Eine Sammlung in heutiger Größe erreicht diese Grenze nicht.
 
 - **Lesen** nur angemeldet und nur die eigene Sammlung: `list_my_collection_versions()`
   und `get_my_collection_version(version_id)`. Die Tabelle selbst ist für `anon` und

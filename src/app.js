@@ -165,7 +165,7 @@ function isEditorOpen() {
 function pushCloud()     { return runSync(false); }
 function loadFromCloud() { return runSync(true); }
 
-// Immer nur ein Abgleich gleichzeitig. Ergebnis: 'ok' | 'skip' | 'busy' | 'invalid' | 'error'.
+// Immer nur ein Abgleich gleichzeitig. Ergebnis: 'ok' | 'skip' | 'busy' | 'invalid' | 'too-large' | 'error'.
 function runSync(wantPull) {
   _syncPullWanted = _syncPullWanted || wantPull;
   if (!_syncRun) {
@@ -209,6 +209,12 @@ async function syncOnce(wantPull) {
     throw new Error('Cloud ändert sich fortlaufend');
   } catch (e) {
     console.warn('Cloud-Abgleich fehlgeschlagen:', e && e.message);
+    if (e && e.status === 413) {
+      // Größengrenze der Datenbank: Wiederholen hilft erst, wenn die Sammlung kleiner ist.
+      setSyncStatus('⚠️', 'Sammlung zu groß für die Cloud – Änderungen sind nur auf diesem Gerät gespeichert');
+      toast('⚠️ Deine Sammlung ist zu groß für die Cloud. Änderungen bleiben auf diesem Gerät, bis du etwas löschst.');
+      return 'too-large';
+    }
     if (syncDirtyToken()) {
       setSyncStatus('⚠️', 'Sync fehlgeschlagen – Änderungen sind auf diesem Gerät gespeichert');
       scheduleSync(SYNC_RETRY_MS);
@@ -2070,7 +2076,7 @@ async function handleImportFile(input) {
   const syncDecision = importSyncDecision(getAppMode(), _collId);
   if (canWriteCloud() && syncDecision === 'sync') {
     toast(`✅ ${entries.length} Serien importiert – synchronisiere…`);
-    await pushCloud();
+    if (await pushCloud() === 'too-large') { render(); return; } // Hinweis steht schon da
   } else if (canWriteCloud() && syncDecision === 'no-collection') {
     toast('⚠️ Import nur lokal gespeichert – keine Cloud-Sammlung verbunden.');
   }
@@ -3897,7 +3903,7 @@ async function loadJsonReadOnly(url) {
 // Phase 47: Seed real volume rows into the shared Supabase catalog candidate queue.
 // This is separate from the release target check, so complete short series are not skipped.
 const CATALOG_SEED_ALLOWED_RESULTS = new Set([
-  'submitted', 'updated', 'already_verified', 'already_rejected',
+  'submitted', 'updated', 'already_verified', 'already_rejected', 'already_blocked',
 ]);
 const CATALOG_SEED_BACKFILL_BATCH_SIZE = 25;
 const CATALOG_SEED_BACKFILL_DELAY_MS = 400;
@@ -3994,6 +4000,10 @@ function maybeSeedCatalogFromCollection(manga) {
     for (const candidate of candidates) {
       const result = await submitCatalogSeedCandidate(candidate);
       const resultCode = result && result.result ? result.result : 'blocked';
+      if (resultCode === 'rate_limited') {
+        console.info('[Phase 47] Catalog seed: Grenze für neue Vorschläge erreicht');
+        break;
+      }
       if (resultCode === 'error') {
         console.warn('[Phase 47] Catalog seed failed (non-blocking):', result.message || '', candidate.seriesTitle, 'Bd.', candidate.volumeNumber);
       } else if (!CATALOG_SEED_ALLOWED_RESULTS.has(resultCode)) {
@@ -4047,13 +4057,14 @@ async function seedCatalogBackfill() {
 
   _catalogBackfillRunning = true;
   renderDashboard();
-  const counts = { submitted: 0, updated: 0, already_verified: 0, already_rejected: 0, blocked: 0, error: 0, other: 0 };
+  const counts = { submitted: 0, updated: 0, already_verified: 0, already_rejected: 0, already_blocked: 0, rate_limited: 0, blocked: 0, error: 0, other: 0 };
   try {
     for (let i = 0; i < candidates.length; i++) {
       const result = await submitCatalogSeedCandidate(candidates[i]);
       const code = result && result.result ? result.result : 'blocked';
       if (Object.prototype.hasOwnProperty.call(counts, code)) counts[code]++;
       else counts.other++;
+      if (code === 'rate_limited') break;
       if ((i + 1) % CATALOG_SEED_BACKFILL_BATCH_SIZE === 0 && i + 1 < candidates.length) {
         await sleepCatalogSeed(CATALOG_SEED_BACKFILL_DELAY_MS);
       }
@@ -4064,7 +4075,11 @@ async function seedCatalogBackfill() {
   }
 
   const ok = counts.submitted + counts.updated + counts.already_verified;
-  toast(`✅ Katalog-Backfill fertig: ${ok} übernommen/aktualisiert, ${counts.already_rejected} abgelehnt bekannt, ${counts.blocked + counts.error + counts.other} prüfen.`);
+  if (counts.rate_limited) {
+    toast(`ℹ️ Grenze für neue Vorschläge erreicht: ${ok} von ${candidates.length} übernommen/aktualisiert. Den Rest kannst du später senden.`);
+    return;
+  }
+  toast(`✅ Katalog-Backfill fertig: ${ok} übernommen/aktualisiert, ${counts.already_rejected + counts.already_blocked} abgelehnt bekannt, ${counts.blocked + counts.error + counts.other} prüfen.`);
 }
 
 function validateReleaseVolumeCountsClient(doc) {
