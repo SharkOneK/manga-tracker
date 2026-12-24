@@ -29,7 +29,7 @@ Supabase-Migrationshistorie nachziehen.
 
 ## Datei hier, aber nicht in der Historie
 
-Diese vier Dateien wurden ueber die Supabase-Oberflaeche bzw. ausserhalb der
+Diese fuenf Dateien wurden ueber die Supabase-Oberflaeche bzw. ausserhalb der
 CLI angewendet und sind deshalb nicht als Version registriert:
 
 | Datei | Inhalt real vorhanden? |
@@ -38,6 +38,7 @@ CLI angewendet und sind deshalb nicht als Version registriert:
 | `phase21b_public_projection_rls.sql` | ja — Policy `collections_select_public_projection` |
 | `20260519233037_phase27a_public_projection_columns.sql` | ja |
 | `20260719_phase72_public_projection_mediatype.sql` | ja |
+| `20261224_phase90_collection_versions.sql` | ja — am 2026-12-24 im SQL-Editor angewendet |
 
 ## Regel fuer neue Migrationen
 
