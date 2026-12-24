@@ -15,6 +15,7 @@ on:
     - cron: '5 4 * * *'
 
 permissions:
+  actions: write
   contents: write
   pull-requests: write
 
@@ -40,10 +41,10 @@ jobs:
 
     steps:
       - name: Checkout
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
       - name: Setup Node.js
-        uses: actions/setup-node@v7
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version: '24'
 
@@ -174,7 +175,7 @@ jobs:
       - name: Create script-drift review PR
         if: steps.changes.outputs.drift_changed == 'true'
         id: drift_pr
-        uses: peter-evans/create-pull-request@v8
+        uses: peter-evans/create-pull-request@197560e40247a4a511e4a792e6dbcfbcabd37b03 # v8
         with:
           token: ${{ secrets.GITHUB_TOKEN }}
           commit-message: "chore: sync release coverage expected counts (manual review)"
@@ -195,6 +196,13 @@ jobs:
           add-paths: |
             scripts/validate-release-cache-coverage-gaps.js
             scripts/test-stats.js
+
+      - name: Start checks for manual review PR
+        if: steps.drift_pr.outputs.pull-request-number != ''
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PR: ${{ steps.drift_pr.outputs.pull-request-number }}
+        run: node scripts/merge-bot-pr.js --pr "$PR" --branch automated/release-intake-script-drift --checks-only
 
       - name: Prepare bundle PR body
         if: steps.changes.outputs.bundle_changed == 'true'
@@ -231,7 +239,7 @@ jobs:
       - name: Create watchlist intake bundle PR
         if: steps.changes.outputs.bundle_changed == 'true'
         id: bundle_pr
-        uses: peter-evans/create-pull-request@v8
+        uses: peter-evans/create-pull-request@197560e40247a4a511e4a792e6dbcfbcabd37b03 # v8
         with:
           token: ${{ secrets.GITHUB_TOKEN }}
           commit-message: "chore: intake release coverage candidates"
@@ -294,13 +302,16 @@ jobs:
             node -e "const fs=require('fs'); const r=JSON.parse(fs.readFileSync(process.argv[1],'utf8')); for (const k of ['addedWatchlistEntries','addedQueueEntries']) if (Object.prototype.hasOwnProperty.call(r,k)) console.log('- '+k+': '+r[k]); if (Array.isArray(r.affectedSeries)&&r.affectedSeries.length) console.log('- affectedSeries: '+r.affectedSeries.join(', '))" "$RUNNER_TEMP/intake-gate.json"
           } >> "$GITHUB_STEP_SUMMARY"
 
-      - name: Enable auto-merge for safe Phase 46g intake bundle PRs
+      - name: Run checks and merge safe Phase 46g intake bundle PRs
         if: steps.automerge_gate.outputs.allowed == 'true'
         id: auto_merge
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PR: ${{ steps.bundle_pr.outputs.pull-request-number }}
+        # HEAD ist der vom Gate geprüfte Commit. Das Skript startet CI und CodeQL darauf und
+        # merged nur diesen Commit und nur bei grünem Ergebnis; sonst wird der Job rot.
         run: |
-          gh pr merge ${{ steps.bundle_pr.outputs.pull-request-number }} --squash --auto
+          node scripts/merge-bot-pr.js --pr "$PR" --branch automated/release-intake --sha "$(git rev-parse HEAD)"
           echo "triggered=true" >> "$GITHUB_OUTPUT"
 
       - name: Summary
@@ -411,7 +422,7 @@ jobs:
       - name: Send status mail
         if: steps.should_send.outputs.send == 'true' && steps.mail_config.outputs.enabled == 'true'
         continue-on-error: true
-        uses: dawidd6/action-send-mail@v22
+        uses: dawidd6/action-send-mail@67ce3558d613188179559c61d3565140cf389968 # v22
         with:
           server_address: ${{ secrets.MAIL_HOST }}
           server_port: ${{ vars.MAIL_PORT }}

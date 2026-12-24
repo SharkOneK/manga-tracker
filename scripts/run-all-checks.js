@@ -111,6 +111,8 @@ const SYNTAX_FILES = [
   'scripts/validate-release-volume-counts-automerge-gate.js',
   'scripts/validate-bot-data-automerge-gate.js',
   'scripts/test-bot-data-automerge-gate.js',
+  'scripts/merge-bot-pr.js',
+  'scripts/test-workflow-security.js',
   // sync-vendor-jszip.js schreibt Dateien (vendor/, index.html) und laeuft
   // deshalb bewusst NICHT in RUN_CHECKS — nur Syntax-geprueft. Der Drift-Check
   // dazu ist scripts/validate-vendor-jszip.js (read-only).
@@ -199,6 +201,7 @@ const RUN_CHECKS = [
   { label: 'Auto-merge gate tests',                 cmd: 'node', cmdArgs: ['scripts/test-automerge-gate.js'] },
   { label: 'Intake auto-merge gate tests',          cmd: 'node', cmdArgs: ['scripts/test-intake-automerge-gate.js'] },
   { label: 'Bot-Data auto-merge gate tests (Phase 83)', cmd: 'node', cmdArgs: ['scripts/test-bot-data-automerge-gate.js'] },
+  { label: 'Workflow security tests',               cmd: 'node', cmdArgs: ['scripts/test-workflow-security.js'] },
   { label: 'Validate vendor jszip (Phase 83)',      cmd: 'node', cmdArgs: ['scripts/validate-vendor-jszip.js'] },
   { label: 'Security audit (static)',               cmd: 'node', cmdArgs: ['scripts/security-audit-static.js'] },
   { label: 'git diff --check (whitespace/conflict)',cmd: 'git',  cmdArgs: ['diff', '--check'] },

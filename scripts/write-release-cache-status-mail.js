@@ -130,7 +130,7 @@ if (fs.existsSync(absReportPath)) {
 // ── PR-Status bestimmen ─────────────────────────────────────────────────────
 function prLine() {
   if (PR_URL && AUTO_MERGE_TRIGGERED) {
-    return 'Pull Request: ' + PR_URL + '\n(Auto-Merge aktiviert — wird gemerged sobald CI grün)';
+    return 'Pull Request: ' + PR_URL + '\n(Alle Prüfungen grün — automatisch gemerged)';
   }
   if (PR_URL) {
     return 'Pull Request: ' + PR_URL;

@@ -6,6 +6,7 @@ on:
     - cron: '17 4 * * *'
 
 permissions:
+  actions: write
   contents: write
   pull-requests: write
 
@@ -28,10 +29,10 @@ jobs:
 
     steps:
       - name: Checkout
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
       - name: Setup Node.js
-        uses: actions/setup-node@v7
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version: '24'
 
@@ -145,7 +146,7 @@ jobs:
       - name: Create release-cache update PR
         if: steps.changes.outputs.changed == 'true'
         id: cpr
-        uses: peter-evans/create-pull-request@v8
+        uses: peter-evans/create-pull-request@197560e40247a4a511e4a792e6dbcfbcabd37b03 # v8
         with:
           token: ${{ secrets.GITHUB_TOKEN }}
           commit-message: "chore: update release cache pipeline artifacts"
@@ -216,28 +217,21 @@ jobs:
             node -e "const fs=require('fs'); const r=JSON.parse(fs.readFileSync(process.argv[1], 'utf8')); for (const key of ['cachePatches','changedCacheItems','deletedCacheItems','safeToPatchBefore','safeToPatchAfter','reviewQueueWrites','newQueueKeys','removedQueueKeys','volumeCountIncreases']) if (Object.prototype.hasOwnProperty.call(r, key)) console.log('- ' + key + ': ' + r[key])" "$RUNNER_TEMP/automerge-gate.json"
           } >> "$GITHUB_STEP_SUMMARY"
 
-      - name: Enable auto-merge for safe Phase 45 release-cache PRs
+      - name: Run checks and merge safe Phase 45 release-cache PRs
         if: steps.automerge_gate.outputs.allowed == 'true'
         id: auto_merge
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           PR: ${{ steps.cpr.outputs.pull-request-number }}
-        # Das Repo hat allow_auto_merge=false (gemessen 2026-09-26). `--auto` kann daher
-        # keinen Auto-Merge aktivieren; gh merged bei bereits mergefaehigen Bot-PRs sofort
-        # durch. Schlaegt das fehl, wird bewusst direkt gemerged — das Gate hat zu diesem
-        # Zeitpunkt bereits entschieden. Wird allow_auto_merge spaeter aktiviert, greift
-        # automatisch wieder der echte Auto-Merge-Pfad. Kein continue-on-error: schlaegt
-        # auch der Direkt-Merge fehl, soll der Job rot werden statt still zu haengen.
+        # HEAD ist der vom Gate geprüfte Commit. Das Skript startet CI und CodeQL darauf und
+        # merged nur diesen Commit und nur bei grünem Ergebnis; sonst wird der Job rot.
         run: |
-          if ! gh pr merge "$PR" --squash --auto; then
-            echo "::warning::--auto unavailable (allow_auto_merge=false?); falling back to a direct squash merge"
-            gh pr merge "$PR" --squash
-          fi
+          node scripts/merge-bot-pr.js --pr "$PR" --branch automated/release-cache-pipeline --sha "$(git rev-parse HEAD)"
           echo "triggered=true" >> "$GITHUB_OUTPUT"
 
       - name: Upload pipeline report artifact
         if: always()
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: release-cache-pipeline-report
           path: data/release-cache-pipeline-report.json
@@ -251,17 +245,17 @@ jobs:
 
     steps:
       - name: Checkout
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
       - name: Setup Node.js
-        uses: actions/setup-node@v7
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version: '24'
 
       - name: Download pipeline report artifact
         id: download_report
         continue-on-error: true
-        uses: actions/download-artifact@v8
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
           name: release-cache-pipeline-report
           path: artifacts/
@@ -300,7 +294,7 @@ jobs:
       - name: Send status mail
         if: always() && steps.mail_config.outputs.enabled == 'true'
         continue-on-error: true
-        uses: dawidd6/action-send-mail@v22
+        uses: dawidd6/action-send-mail@67ce3558d613188179559c61d3565140cf389968 # v22
         with:
           server_address: ${{ secrets.MAIL_HOST }}
           server_port: ${{ vars.MAIL_PORT }}
