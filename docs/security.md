@@ -68,11 +68,11 @@ lassen (Audit-Befund 22):
   publishable Key (einziger Aufrufer: `fetchPublicCollection()`, `src/supabase.js:245`).
 
 Diese Bereinigung war nicht nur kosmetisch: Der alte Import-Sync-Gate in `handleImportFile()`
-(`src/app.js:2014`) prüfte `if (_collId && _ownerToken)` — für reine Session-Nutzer
+(`src/app.js:2072`) prüfte `if (_collId && _ownerToken)` — für reine Session-Nutzer
 (Passkey/E-Mail-OTP, kein Adopt-Link) war `_ownerToken` immer `null`, wodurch der Cloud-Sync
 nach einem Import **still übersprungen** wurde, obwohl der Erfolgs-Toast erschien (stiller
 Datenverlust, Audit-Befund 22). Seit Phase 84 entscheidet die reine Funktion
-`importSyncDecision(mode, collId)` (`src/app.js:2074`, aufgerufen mit `getAppMode()` und
+`importSyncDecision(mode, collId)` (`src/app.js:2132`, aufgerufen mit `getAppMode()` und
 `_collId`) dreiwertig: `'sync'` löst `pushCloud()` aus, `'no-collection'` zeigt einen
 Hinweis-Toast statt stillem Skip, `'skip'` verhindert jeden Schreibversuch außerhalb von
 `cloud-owner-edit`. `canWriteCloud()` bleibt am Aufrufort zusätzlich als zweiter Gürtel stehen.
@@ -132,7 +132,7 @@ eine Spalte `created_at`
 jeden Grant, also für `anon`/`authenticated` unsichtbar.
 
 Clientseitig rufen `createMyCollection()` (`src/supabase.js:472`) und
-`startOwnCollection()` (`src/app.js:1335`) diesen Pfad auf; der Button dafür steht im
+`startOwnCollection()` (`src/app.js:1380`) diesen Pfad auf; der Button dafür steht im
 Banner `id="no-collection-banner"` (`index.html:99`), das ausschließlich im Zustand
 „angemeldet, aber noch keine Sammlung" sichtbar ist.
 
@@ -288,10 +288,10 @@ style-src 'self'; upgrade-insecure-requests;
 Seit Phase 69 liefert `sw.js` einen Service Worker aus, Phase 73 hat ihn an die erweiterte
 CSP angepasst. Aktuell: `CACHE_VERSION = 'mt-pwa-v15'` (ältere Stände der Sammlung).
 
-- Non-GET-Requests werden nie abgefangen — `request.method !== 'GET'` (`sw.js:75`) führt zu
+- Non-GET-Requests werden nie abgefangen — `request.method !== 'GET'` (`sw.js:76`) führt zu
   `return` — Supabase-Writes und RPC-POSTs laufen am Service Worker vorbei.
 - Cross-Origin-Requests werden durchgelassen — `url.origin !== self.location.origin`
-  (`sw.js:89`) führt ebenfalls zu `return`: Supabase-Antworten und Auth-Token werden dadurch
+  (`sw.js:90`) führt ebenfalls zu `return`: Supabase-Antworten und Auth-Token werden dadurch
   **niemals** gecacht.
 - `data/*.json` läuft Network-First mit Cache-Fallback, die App-Shell (`index.html` und
   statische Assets) läuft Cache-First.

@@ -462,6 +462,37 @@ function mSeriesStatus(m) {
   if (vals.every(v => v === 'completed')) return 'completed';
   return 'owned';
 }
+// Veröffentlichungsstatus der deutschen Ausgabe: 'true' (laufend), 'false' (abgeschlossen)
+// oder null (unbekannt). Die geprüfte Statusdatei geht vor dem in der Serie gespeicherten
+// Wert. Alle Anzeigen und Berechnungen nutzen diese Funktion statt m.ongoing.
+function mOngoing(m) {
+  const checked = findPublicationStatusForSeries(m);
+  const value = checked ? checked.ongoing : m.ongoing;
+  return value === 'true' || value === 'false' ? value : null;
+}
+function mFullyRead(m) {
+  const vals = Object.values(m.bands || {});
+  const total = Number(m.total);
+  return vals.length > 0 && vals.every(v => v === 'completed')
+    && total > 0 && vals.length >= total && mOngoing(m) === 'false';
+}
+function localDateIso(d = new Date()) {
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+function readingState(m) {
+  return {
+    started: Object.values(m.bands || {}).some(v => v === 'reading' || v === 'completed'),
+    finished: mFullyRead(m),
+  };
+}
+// Ergänzt „Begonnen am" und „Abgeschlossen am" nur in dem Moment, in dem die Serie
+// begonnen bzw. fertig gelesen wird. Ein von Hand geleertes Datum bleibt dadurch leer.
+// before = readingState() vor der Änderung.
+function fillReadingDates(m, before) {
+  const after = readingState(m);
+  if (!m.startedAt && after.started && !before.started) m.startedAt = localDateIso();
+  if (!m.finishedAt && after.finished && !before.finished) m.finishedAt = localDateIso();
+}
 function mNextBand(m) {
   const keys = Object.keys(m.bands || {}).map(Number);
   return keys.length ? Math.max(...keys) + 1 : 1;
@@ -491,6 +522,7 @@ function mCollectionStatus(m) {
 // ─── Modal Band-Manager state ──────────────────────────────────────────────
 let modalBands = {};
 let modalBandCovers = {};
+let modalCoversBase = {}; // Band-Cover der Serie, wie der Dialog sie zuletzt gesehen hat
 // Sammlungsstatus-Labels. stLabel() liefert „Emoji Wort", stWord() nur das Wort.
 const ST_LABELS = {
   owned:     { e: '📚', w: 'Zu lesen' },
@@ -517,12 +549,28 @@ function renderBandMgr() {
     const hasCov = !!cov;
     const tip = hasCov ? ('Cover ändern – aktuell: ' + cov) : ('Cover-URL für Band ' + nr + ' setzen');
     return `<div class="band-row">
-      <span class="band-nr">Band ${nr}</span>
+      <span class="band-nr">Band ${escapeHtml(nr)}</span>
       <button type="button" class="band-status-btn st-${escapeHtml(st)}" data-action="cycle-band" data-band-nr="${escapeHtml(nr)}">${escapeHtml(stLabel(st) || st)}</button>
-      <button type="button" class="band-cover-btn${hasCov ? ' has-cover' : ''}" data-action="edit-band-cover" data-band-nr="${escapeHtml(nr)}" title="${tip.replace(/"/g,'&quot;')}">🖼️</button>
+      <button type="button" class="band-cover-btn${hasCov ? ' has-cover' : ''}" data-action="edit-band-cover" data-band-nr="${escapeHtml(nr)}" title="${escapeHtml(tip)}">🖼️</button>
       <button type="button" class="band-remove-btn" data-action="remove-band" data-band-nr="${escapeHtml(nr)}" title="Entfernen">✕</button>
     </div>`;
   }).join('');
+}
+// Holt Cover in den offenen Dialog, die inzwischen für die Serie geladen wurden.
+// Im Dialog von Hand geänderte Cover behalten Vorrang.
+function refreshModalCovers(m) {
+  const current = m.bandCovers || {};
+  new Set([...Object.keys(current), ...Object.keys(modalCoversBase)]).forEach(nr => {
+    if (modalBandCovers[nr] !== modalCoversBase[nr]) return;
+    if (current[nr]) modalBandCovers[nr] = current[nr]; else delete modalBandCovers[nr];
+  });
+  modalCoversBase = { ...current };
+}
+function showLoadedCovers(m) {
+  if (editId !== m.id) return;
+  refreshModalCovers(m);
+  renderBandMgr();
+  renderCoverReadout(m);
 }
 function editBandCover(nr) {
   const cur = modalBandCovers[nr] || '';
@@ -656,6 +704,7 @@ async function mpFetchCovers(m, opts) {
   m.bandCovers = { ...(m.bandCovers||{}), ...byVol };
   m.mpVerifiedAt = new Date().toISOString();
   persist();
+  showLoadedCovers(m);
   return { ok: true, count: added };
 }
 
@@ -946,8 +995,8 @@ function volumeRow(v) {
 // Phase 52: Bändenansicht (☰) für reading/owned/completed — Phase-31-Verhalten.
 // Sichtbarkeit des Umschalters steuert updateViewToggleVisibility() zentral.
 function renderBandStatusList(status, el, hint) {
-  const all = bandEntriesForStatus(status, applyPubFilter(mangaItems()));
-  const filtered = sortVolumeEntries(bandEntriesForStatus(status, applySearch(applyPubFilter(mangaItems()))));
+  const all = bandEntriesForStatus(status, applyGenreFilter(applyPubFilter(mangaItems())));
+  const filtered = sortVolumeEntries(bandEntriesForStatus(status, applySearch(applyGenreFilter(applyPubFilter(mangaItems())))));
   if (searchQ) hint.textContent = `${filtered.length} von ${all.length} Band${all.length!==1?'e':''}`;
   else {
     const serienCount = new Set(all.map(v => v.id)).size;
@@ -979,11 +1028,6 @@ function renderSeriesGrid(status, el, hint) {
 
   if (searchQ) hint.textContent = `${items.length} von ${rawItems.length} Ergebnis${items.length!==1?'se':''}`;
   else hint.textContent = '';
-
-  // Filter-UI (Verlag/Genre) muss in JEDEM Render-Pfad aktualisiert werden,
-  // auch in den beiden Leer-Pfaden unten.
-  updatePubFilter();
-  updateGenreFilter();
 
   if (!rawItems.length) {
     const info = {
@@ -1023,8 +1067,8 @@ function wishlistBandEntries(list) {
 }
 
 function renderWishlistVolumes(el, hint) {
-  const all = wishlistBandEntries(applyPubFilter(mangaItems()));
-  const filtered = sortVolumeEntries(wishlistBandEntries(applySearch(applyPubFilter(mangaItems()))));
+  const all = wishlistBandEntries(applyGenreFilter(applyPubFilter(mangaItems())));
+  const filtered = sortVolumeEntries(wishlistBandEntries(applySearch(applyGenreFilter(applyPubFilter(mangaItems())))));
   if (searchQ) hint.textContent = `${filtered.length} von ${all.length} Band${all.length!==1?'e':''}`;
   else {
     const serienCount = new Set(all.map(v => v.id)).size;
@@ -1093,9 +1137,10 @@ function mangaCard(m) {
   const prog = hasProg ? Math.min(100, Math.round(owned / total * 100)) : 0;
   const volText = hasProg ? `${owned} / ${total} Bände` : `${owned} Bände`;
   // Phase 38: Statusbedeutung bezieht sich auf die deutschsprachige Veröffentlichung.
-  const statusPill = m.ongoing === 'true'
+  const ongoing = mOngoing(m);
+  const statusPill = ongoing === 'true'
     ? '<span class="ongoing-pill" title="Deutschsprachige Veröffentlichung läuft – weitere DE-Bände erwartet">laufend (DE)</span>'
-    : m.ongoing === 'false'
+    : ongoing === 'false'
       ? '<span class="done-pill" title="Deutschsprachige Veröffentlichung abgeschlossen">abgeschlossen (DE)</span>'
       : '<span class="unknown-pill" title="Deutschsprachiger Veröffentlichungsstatus unklar">unbekannt (DE)</span>';
   const readingBadge = cur ? `<div class="reading-badge">Band ${cur}</div>` : '';
@@ -1526,9 +1571,10 @@ function renderDashboard() {
   }).length;
 
   // Phase 17a: Publikationsstatus
-  const ongoingCount  = items.filter(m => m.ongoing === 'true').length;
-  const finishedCount = items.filter(m => m.ongoing === 'false').length;
-  const unknownCount  = items.filter(m => m.ongoing !== 'true' && m.ongoing !== 'false').length;
+  const ongoingValues = items.map(mOngoing);
+  const ongoingCount  = ongoingValues.filter(v => v === 'true').length;
+  const finishedCount = ongoingValues.filter(v => v === 'false').length;
+  const unknownCount  = ongoingValues.filter(v => v === null).length;
 
   // Phase 18b: Sammlungsstatus-Verteilung nach Bänden
   const statusCounts = { reading: 0, completed: 0, owned: 0, wishlist: 0 };
@@ -1868,12 +1914,16 @@ function setPubFilter(val) {
   render();
 }
 
+let _pubFilterOptions = '';
 function updatePubFilter() {
   const sel = document.getElementById('pub-filter');
-  const cur = sel.value;
   const pubs = [...new Set(mangaItems().map(m => m.pub).filter(Boolean))].sort((a,b) => a.localeCompare(b,'de'));
-  sel.innerHTML = '<option value="">Alle Verlage</option>' +
-    pubs.map(p => `<option value="${escapeHtml(p)}"${p===cur?' selected':''}>${escapeHtml(p)}</option>`).join('');
+  if (!pubs.includes(filterPub)) filterPub = '';
+  const options = '<option value="">Alle Verlage</option>' +
+    pubs.map(p => `<option value="${escapeHtml(p)}">${escapeHtml(p)}</option>`).join('');
+  // Nur bei Änderung neu aufbauen, sonst schlösse ein Hintergrund-Render die offene Auswahl
+  if (options !== _pubFilterOptions) { sel.innerHTML = options; _pubFilterOptions = options; }
+  sel.value = filterPub;
 }
 
 function applyPubFilter(list) {
@@ -1946,6 +1996,7 @@ function createLocalBackupDownload() {
 // B) JSON-Import
 const _VALID_IMPORT_STATUSES = ['reading', 'completed', 'owned', 'wishlist'];
 const _VALID_IMPORT_BAND_STATUSES = ['owned', 'reading', 'completed'];
+const _BAND_NR_RE = /^\d+(\.\d+)?$/;
 const _DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 
 function validateImportEntry(entry, i) {
@@ -1965,9 +2016,16 @@ function validateImportEntry(entry, i) {
     return `Eintrag ${i} (\"${entry.title}\"): nextDate kein ISO-Datum (YYYY-MM-DD)`;
   if (entry.bands) {
     for (const [bandNr, status] of Object.entries(entry.bands)) {
+      if (!_BAND_NR_RE.test(bandNr))
+        return `Eintrag ${i} (\"${entry.title}\"): ungültige Bandnummer \"${bandNr}\"`;
       if (!_VALID_IMPORT_BAND_STATUSES.includes(status))
         return `Eintrag ${i} (\"${entry.title}\"): Band ${bandNr} hat ungültigen Status \"${status}\"`;
     }
+  }
+  if (entry.bandCovers) {
+    const badNr = Object.keys(entry.bandCovers).find(nr => !_BAND_NR_RE.test(nr));
+    if (badNr !== undefined)
+      return `Eintrag ${i} (\"${entry.title}\"): Cover mit ungültiger Bandnummer \"${badNr}\"`;
   }
   // Phase 73: private Anime-Felder werden toleriert; nur klar falsche Typen (Array,
   // Primitive) werden abgewiesen, damit Anime-Backups nicht am Import scheitern.
@@ -2254,7 +2312,7 @@ function buildSeriesMd(m) {
     `collectionStatus: "${collectionStatus}"`,
     `ownedVolumes: ${owned}`,
     `totalVolumes: ${total !== null ? total : ''}`,
-    `isOngoing: ${m.ongoing === 'true' ? 'true' : m.ongoing === 'false' ? 'false' : 'unknown'}`,
+    `isOngoing: ${mOngoing(m) === 'true' ? 'true' : mOngoing(m) === 'false' ? 'false' : 'unknown'}`,
     `nextReleaseDate: ${m.nextDate || ''}`,
     genresYaml,
     `startedAt: ${m.startedAt || ''}`,
@@ -2269,7 +2327,7 @@ function buildSeriesMd(m) {
     `**Verlag:** ${m.pub || 'Unbekannt'}`,
     `**Bände:** ${owned}${total !== null ? ' / ' + total : ''} Bände`,
     // Phase 38: Status beschreibt den deutschsprachigen Veröffentlichungsstand.
-    `**Deutschsprachige Veröffentlichung:** ${m.ongoing === 'true' ? 'Laufend (weitere DE-Bände erwartet)' : m.ongoing === 'false' ? 'Abgeschlossen (DE-Ausgabe komplett)' : 'Unbekannt (DE-Status unklar)'}`,
+    `**Deutschsprachige Veröffentlichung:** ${mOngoing(m) === 'true' ? 'Laufend (weitere DE-Bände erwartet)' : mOngoing(m) === 'false' ? 'Abgeschlossen (DE-Ausgabe komplett)' : 'Unbekannt (DE-Status unklar)'}`,
   );
   if (m.nextDate) lines.push(`**Nächster Band:** ${m.nextDate}`);
   if (bandLines) lines.push('', '## Bände', bandLines);
@@ -2414,7 +2472,7 @@ function shareManga(id, e) {
   if (!m) return;
   const total = m.total ? `${m.total} Bände` : 'laufend';
   // Phase 38: DE-Veröffentlichungsstatus
-  const ongoing = m.ongoing === 'true' ? 'laufend (DE) 🔄' : m.ongoing === 'false' ? 'abgeschlossen (DE) ✓' : 'unbekannt (DE) ?';
+  const ongoing = mOngoing(m) === 'true' ? 'laufend (DE) 🔄' : mOngoing(m) === 'false' ? 'abgeschlossen (DE) ✓' : 'unbekannt (DE) ?';
   const next = m.nextDate ? `\n📅 Nächster Band: ${new Date(m.nextDate+'T00:00:00').toLocaleDateString('de-DE',{day:'2-digit',month:'long',year:'numeric'})}` : '';
   const q = encodeURIComponent(`${m.title} Manga`);
   const text = `📚 ${m.title}\n${m.pub||'Unbekannt'} · ${total} · ${ongoing}${next}\n🔗 https://www.thalia.de/suche?sq=${q}`;
@@ -2467,6 +2525,10 @@ function render() {
   updateViewToggleVisibility();
   // Phase 60: Umschalter-Buttons mit dem effektiven viewMode synchronisieren.
   syncViewToggleButtons();
+
+  // Vor den Ansichten, weil ein nicht mehr vorhandener Verlag den Filter zurücksetzt
+  updatePubFilter();
+  updateGenreFilter();
 
   if (tab === 'dashboard') { renderDashboard(); return; }
 
@@ -2666,7 +2728,7 @@ function renderOngoingReadout(m) {
   if (m) {
     const status = (typeof findPublicationStatusForSeries === 'function')
       ? findPublicationStatusForSeries(m) : null;
-    const value = status ? status.ongoing : (m.ongoing === 'true' || m.ongoing === 'false' ? m.ongoing : null);
+    const value = mOngoing(m);
     if (value === 'true' || value === 'false') {
       const label = value === 'true'
         ? 'Laufend 🔄 – weitere DE-Bände erwartet'
@@ -2686,6 +2748,7 @@ function openAdd() {
   editId = null;
   modalBands = {};
   modalBandCovers = {};
+  modalCoversBase = {};
   document.getElementById('modal-title').textContent = 'Manga hinzufügen';
   document.getElementById('f-title').value = '';
   document.getElementById('f-publisher').value = '';
@@ -2716,6 +2779,7 @@ function openEdit(id, e) {
   editId = id;
   modalBands = { ...(m.bands || {}) };
   modalBandCovers = { ...(m.bandCovers || {}) };
+  modalCoversBase = { ...modalBandCovers };
   document.getElementById('modal-title').textContent = 'Manga bearbeiten';
   document.getElementById('f-title').value = m.title||'';
   document.getElementById('f-publisher').value = m.pub||'';
@@ -2844,8 +2908,9 @@ function getReleaseTargetVolume(m) {
   const firstMissing = mFirstMissingBand(m);
   const total = Number(m.total);
   const totalKnown = !isNaN(total) && total > 0;
-  if (m.ongoing === 'false') return totalKnown && firstMissing !== null ? firstMissing : null;
-  if (m.ongoing === 'true') return firstMissing !== null ? firstMissing : mNextBand(m);
+  const ongoing = mOngoing(m);
+  if (ongoing === 'false') return totalKnown && firstMissing !== null ? firstMissing : null;
+  if (ongoing === 'true') return firstMissing !== null ? firstMissing : mNextBand(m);
   return totalKnown && firstMissing !== null ? firstMissing : null;
 }
 
@@ -2892,17 +2957,12 @@ function doSave() {
     }
   }
   const bands = { ...modalBands };
-  // Phase 57: 'ongoing' (DE-Veröffentlichungsstatus) ist read-only und wird von der
-  // Publication-Status-Automatik gepflegt, nicht aus dem Formular. Bestehenden Wert
-  // erhalten; bei neuen Einträgen 'true' als Default, bis die Automatik greift.
-  const _ongoingExisting = editId ? db.m.find(x => x.id === editId) : null;
-  const ongoing = (_ongoingExisting && (_ongoingExisting.ongoing === 'true' || _ongoingExisting.ongoing === 'false'))
-    ? _ongoingExisting.ongoing
-    : 'true';
-
-  // ── Auto-Setting für startedAt / finishedAt ─────────────────────────────
-  // Nicht überschreiben was der User manuell eingegeben hat oder was schon im Eintrag steht
   const existing = editId ? db.m.find(x => x.id === editId) : null;
+  const pub = document.getElementById('f-publisher').value;
+  // Phase 57: 'ongoing' (DE-Veröffentlichungsstatus) ist read-only und wird von der
+  // Publication-Status-Automatik gepflegt, nicht aus dem Formular. Ohne bekannten Wert
+  // gilt 'true' als Default, bis die Automatik greift.
+  const ongoing = mOngoing({ title, pub, ongoing: existing?.ongoing }) || 'true';
 
   // Phase 44b: "Bände erschienen (DE)" (total) und "Nächster Band erscheint (DE)" (nextDate)
   // werden nicht mehr aus normalen Formularfeldern gesetzt. Legacy-Werte aus dem
@@ -2915,25 +2975,6 @@ function doSave() {
   const nextDate = (existing && typeof existing.nextDate === 'string' && existing.nextDate)
     ? existing.nextDate
     : null;
-  const manualStarted  = document.getElementById('f-started').value || null;
-  const manualFinished = document.getElementById('f-finished').value || null;
-  const today = new Date().toISOString().slice(0, 10);
-  const bandValues = Object.values(bands);
-  const hasReadOrCompleted = bandValues.some(v => v === 'reading' || v === 'completed');
-  const allCompleted = bandValues.length > 0 && bandValues.every(v => v === 'completed');
-  const seriesComplete = allCompleted && ongoing === 'false' && total != null && total > 0
-                         && Object.keys(bands).length >= total;
-
-  // startedAt: heute setzen wenn Serie zum ersten Mal als „lesend" oder „gelesen" markiert wird
-  let startedAt = manualStarted || existing?.startedAt || null;
-  if (!startedAt && hasReadOrCompleted) startedAt = today;
-
-  // finishedAt: heute setzen wenn alle Bände gelesen UND Serie als abgeschlossen markiert UND komplett
-  let finishedAt = manualFinished || existing?.finishedAt || null;
-  if (!finishedAt && seriesComplete) finishedAt = today;
-  // Wenn Serie nicht mehr „komplett gelesen" ist (z.B. Band rückgängig), finishedAt nicht löschen — manuelle Korrektur möglich
-  // ────────────────────────────────────────────────────────────────────────
-
   // Phase 44c: Der technische Serien-Cover-URL-Fallback ist kein Formularfeld mehr.
   // Speichern erhält bestehende Cover, setzt aber keinen neuen Serien-Fallback aus der Maske.
   // Band-Cover können weiterhin über dedizierte Cover-/Release-Flows gepflegt werden.
@@ -2947,6 +2988,7 @@ function doSave() {
   // bandCovers: Einträge behalten, deren Band existiert.
   // Phase 37: Zusätzlich Covers erhalten, für die kein Band-Eintrag in bands[] vorhanden war
   // (z.B. MP-geladene Covers für Wishlist-Serien ohne eigene Bände).
+  if (existing) refreshModalCovers(existing);
   const bandCovers = {};
   Object.entries(modalBandCovers).forEach(([k, v]) => {
     const bandExists = !!bands[k];
@@ -2963,7 +3005,7 @@ function doSave() {
   const entry = {
     id: editId || uid(),
     title,
-    pub: document.getElementById('f-publisher').value,
+    pub,
     mediaType,
     bands,
     bandCovers,
@@ -2976,15 +3018,21 @@ function doSave() {
     cover,
     notes: document.getElementById('f-notes').value.trim(),
     genres,
-    startedAt,
-    finishedAt,
+    startedAt: document.getElementById('f-started').value || null,
+    finishedAt: document.getElementById('f-finished').value || null,
     at: existing?.at || Date.now(),
   };
   // Phase 20: Felder erhalten, die nicht im Formular sichtbar sind (Save-Roundtrip)
   mergePreservedFields(existing, entry);
-  if (editId) {
-    const i = db.m.findIndex(x => x.id === editId);
-    if (i !== -1) db.m[i] = entry;
+  const before = existing ? readingState(existing) : { started: false, finished: false };
+  // Ein gerade geleertes Datum nicht sofort wieder füllen
+  if (existing?.startedAt) before.started = true;
+  if (existing?.finishedAt) before.finished = true;
+  fillReadingDates(entry, before);
+  if (existing) {
+    // Objekt behalten statt ersetzen: ein noch laufendes „Cover laden" hält einen Verweis darauf
+    Object.keys(existing).forEach(k => { if (!(k in entry)) delete existing[k]; });
+    Object.assign(existing, entry);
   } else {
     db.m.push(entry);
   }
@@ -3055,7 +3103,9 @@ function setBandStatus(id, bandNr, status, e) {
   const numericBand = Number(bandNr);
   const nr = String(numericBand);
   if (!Number.isInteger(numericBand) || numericBand < 1 || !(m.bands || {})[nr]) return;
+  const before = readingState(m);
   m.bands[nr] = status;
+  fillReadingDates(m, before);
   m.owned = mOwned(m);       // Rückwärtskompatibilität
   m.current = mCurrent(m);   // Rückwärtskompatibilität
   if (m.status !== 'wishlist') m.status = mSeriesStatus(m);
@@ -4139,6 +4189,7 @@ async function loadSeriesPublicationStatus() {
     seriesPublicationStatus = data;
     seriesPublicationStatusState = 'loaded';
     console.info(`[Phase 57] series-publication-status.json geladen: ${data.items.length} Serie(n), Stand: ${data.generatedAt || 'unbekannt'}`);
+    render(); // Karten und Dashboard zeigen ab jetzt den geprüften Status
   } catch (e) {
     seriesPublicationStatus = null;
     seriesPublicationStatusState = 'missing';
@@ -4280,7 +4331,7 @@ function findReleaseMatchesForSeries(m) {
   const normP      = normalizeReleasePublisher(m.pub || '');
   const firstMiss  = mFirstMissingBand(m);
   // Abgeschlossene Serie ohne Lücken: kein nächster Band möglich
-  if (firstMiss === null && m.ongoing === 'false') return [];
+  if (firstMiss === null && mOngoing(m) === 'false') return [];
   const nextVol = firstMiss ?? mNextBand(m);
 
   return releaseCache.items.filter(item => {
@@ -4315,7 +4366,7 @@ function buildReleasePreview(m) {
   const matches = findReleaseMatchesForSeries(m);
   if (!matches.length) {
     // Serie abgeschlossen und vollständig → eigene Meldung, kein Cache-Fehler
-    if (m.ongoing === 'false' && mFirstMissingBand(m) === null) {
+    if (mOngoing(m) === 'false' && mFirstMissingBand(m) === null) {
       return `<div class="release-preview-empty">
         Serie abgeschlossen — alle ${mOwned(m)} Bände vorhanden.<br>
         <span class="release-preview-small">Kein nächster Band erwartet.</span>
@@ -4499,6 +4550,7 @@ function applySelectedReleaseUpdates() {
 
   if (changed) {
     persist(); // Erst nach Bestätigung — greift in bestehende persist()/Cloud-Sync-Logik ein
+    showLoadedCovers(m);
     render();
     toast('✅ Release-Daten übernommen');
     // Datumsfeld im noch offenen Modal aktualisieren

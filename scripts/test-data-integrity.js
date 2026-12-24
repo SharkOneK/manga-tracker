@@ -952,6 +952,14 @@ runTest('Phase 73: validateImportEntry toleriert fehlende/null private Anime-Fel
   assert.strictEqual(validateImportEntry({ id: 'a3', title: 'Anime', externalIds: null, anilistAiring: null }, 1), null);
 });
 
+runTest('validateImportEntry lässt nur Zahlen als Bandnummern zu', function() {
+  const validateImportEntry = loadValidateImportEntry();
+  const evil = '1<img src=x>';
+  assert.strictEqual(validateImportEntry({ id: 'b1', title: 'X', bands: { 1: 'owned', '1.5': 'owned' }, bandCovers: { 2: '' } }, 1), null);
+  assert.ok(/Bandnummer/.test(validateImportEntry({ id: 'b2', title: 'X', bands: { [evil]: 'owned' } }, 1)));
+  assert.ok(/Bandnummer/.test(validateImportEntry({ id: 'b3', title: 'X', bandCovers: { [evil]: '' } }, 1)));
+});
+
 runTest('Phase 73: validateImportEntry weist klar falsche Typen der privaten Felder ab', function() {
   const validateImportEntry = loadValidateImportEntry();
   assert.ok(/externalIds/.test(validateImportEntry({ id: 'a4', title: 'X', externalIds: 'nope' }, 1)));
