@@ -212,6 +212,36 @@
     return version;
   }
 
+  // ── Sichtbarkeit der eigenen Sammlung ('public' | 'private') ───────────────
+  // Durchgesetzt wird sie in der Datenbank: Die Policy collections_select_public_projection
+  // gibt nur Zeilen mit visibility = 'public' an Fremde heraus.
+  async function fetchCollectionVisibility(collId) {
+    return requestVisibility(collId);
+  }
+
+  // Liefert den Wert, den die Datenbank nach dem Schreiben meldet.
+  async function setCollectionVisibility(collId, visibility) {
+    return requestVisibility(collId, visibility);
+  }
+
+  async function requestVisibility(collId, newValue) {
+    var token = await ensureFreshAccessToken();
+    if (!token) throw new Error('Nicht angemeldet — bitte einloggen.');
+    var headers = sessionHeaders(token);
+    var options = { headers: headers, cache: 'no-store' };
+    if (newValue !== undefined) {
+      options.method = 'PATCH';
+      options.headers = Object.assign({ 'Content-Type': 'application/json', Prefer: 'return=representation' }, headers);
+      options.body = JSON.stringify({ visibility: newValue });
+    }
+    var rows = await requestJson(
+      SUPA_REST + '?id=eq.' + encodeURIComponent(collId) + '&select=visibility', headers, options
+    );
+    var visibility = firstCollectionField(rows, 'visibility');
+    if (visibility !== 'public' && visibility !== 'private') throw new Error('Sichtbarkeit nicht lesbar.');
+    return visibility;
+  }
+
   async function fetchPublicCollection(collId) {
     // Phase 27b: Public-Views lesen ausschliesslich die Public Projection.
     // Es gibt keinen Legacy-Fallback auf die private data-Spalte mehr.
@@ -441,6 +471,8 @@
     fetchCollection: fetchCollection,
     fetchCollectionVersion: fetchCollectionVersion,
     fetchPublicCollection: fetchPublicCollection,
+    fetchCollectionVisibility: fetchCollectionVisibility,
+    setCollectionVisibility: setCollectionVisibility,
     patchCollection: patchCollection,
     createMyCollection: createMyCollection,
     hasValidSession: hasValidSession,

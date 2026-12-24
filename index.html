@@ -72,7 +72,7 @@
         </div>
         <button type="button" id="sync-dot" class="sync-dot icon-btn" title="Jetzt synchronisieren" aria-label="Jetzt synchronisieren" data-action="manual-sync">🔄</button>
         <button class="icon-btn account-btn-mobile" id="btn-account" data-action="open-account" title="Konto / Anmelden" aria-label="Konto / Anmelden">👤</button>
-        <button class="icon-btn header-share-btn" id="btn-share-profile" data-action="share-profile" title="Sammlung öffentlich teilen" aria-label="Sammlung öffentlich teilen">🔗</button>
+        <button class="icon-btn header-share-btn" id="btn-share-profile" data-action="open-share" title="Teilen und Sichtbarkeit" aria-label="Teilen und Sichtbarkeit">🔗</button>
         <button class="btn-add" id="btn-add" data-action="open-add"><span>＋</span><span class="label-full">Hinzufügen</span></button>
       </div>
     </header>
@@ -84,7 +84,7 @@
            ist (Phase 53). Angelegt wird eine Sammlung erst im angemeldeten Zustand
            über #no-collection-banner. -->
       <div class="readonly-banner hidden" id="readonly-banner">
-        <span>👁 <strong>Öffentliche Ansicht</strong> — Du siehst die Sammlung von jemandem anderen</span>
+        <span id="readonly-banner-text">👁 <strong>Öffentliche Ansicht</strong> — Du siehst die Sammlung von jemandem anderen</span>
         <button class="readonly-btn" data-action="start-own-collection">✨ Eigene Sammlung starten</button>
       </div>
 
@@ -97,7 +97,7 @@
            (eingeblendet von discoverAndLoadOwnCollection(), versteckt von
            applyReadOnly()/applyLockedState()). -->
       <div class="readonly-banner hidden" id="no-collection-banner">
-        <span>✨ <strong>Noch keine Sammlung</strong> — lege jetzt deine eigene an. Hinweis: Einträge deiner Sammlung sind über den Teilen-Link öffentlich lesbar.</span>
+        <span>✨ <strong>Noch keine Sammlung</strong> — lege jetzt deine eigene an. Hinweis: Deine Sammlung ist zunächst öffentlich lesbar. Über 🔗 stellst du sie privat.</span>
         <button class="readonly-btn" data-action="start-own-collection">✨ Eigene Sammlung starten</button>
       </div>
 
@@ -287,6 +287,26 @@
         <div class="who"><span class="auth-user-name">SharkOneK</span></div>
       </div>
       <div class="auth-controls" hidden></div>
+    </div>
+  </div>
+</div>
+
+<!-- Teilen & Sichtbarkeit: Der Schalter schreibt collections.visibility, die Datenbank setzt sie durch. -->
+<div class="overlay hidden" id="share-overlay">
+  <div class="modal" id="share-modal" role="dialog" aria-modal="true" aria-labelledby="share-title">
+    <div class="modal-header">
+      <h2 id="share-title">Teilen und Sichtbarkeit</h2>
+      <button class="close-btn" data-action="close-share" aria-label="Fenster schließen">✕</button>
+    </div>
+    <div class="modal-body">
+      <label class="switch-row" for="visibility-private">
+        <span>Sammlung privat</span>
+        <input type="checkbox" role="switch" class="switch" id="visibility-private" aria-describedby="visibility-status" disabled>
+      </label>
+      <p class="switch-hint" id="visibility-status" role="status"></p>
+    </div>
+    <div class="modal-footer">
+      <button class="btn-full btn-save" id="btn-share-link" data-action="share-profile" disabled>Link teilen</button>
     </div>
   </div>
 </div>
