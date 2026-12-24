@@ -892,10 +892,23 @@ body.dark .stat-big-card { background: #1a1a2e; }
 .import-export-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 10px; }
 .export-json-btn,
 .import-json-btn,
+.history-btn,
 .export-obsidian-btn { padding: 9px 14px; font-size: 0.82rem; }
 .export-json-btn { background: #1e40af; }
 .import-json-btn { background: #065f46; }
 .export-obsidian-btn { background: #5b21b6; }
+.history-btn { background: #92400e; }
+.history-list { display: flex; flex-direction: column; gap: 8px; }
+.history-row { display: flex; justify-content: space-between; align-items: center; gap: 12px;
+  min-height: 44px; padding: 10px 14px; border-radius: 10px; cursor: pointer; font: inherit;
+  font-size: 0.88rem; text-align: left; background: var(--surface-2); border: 1px solid var(--border); color: var(--text); }
+.history-count { color: var(--text-muted); font-size: 0.8rem; white-space: nowrap; }
+.history-note { color: var(--text-muted); font-size: 0.82rem; margin: 0 0 12px; }
+.history-back { min-height: 44px; padding: 0; margin-bottom: 4px; cursor: pointer; font: inherit;
+  font-size: 0.85rem; background: none; border: 0; color: var(--text-muted); }
+.history-heading { font-size: 1rem; margin: 0 0 10px; }
+.history-diff { font-size: 0.86rem; margin: 0 0 10px; overflow-wrap: anywhere; }
+.history-actions { display: flex; flex-direction: column; gap: 8px; margin: 16px 0 12px; }
 .import-export-note { color: var(--text-muted); font-size: 0.75rem; margin: 0; }
 .release-preview-overlay { z-index: 110; }
 .release-preview-body { max-height: 55vh; overflow-y: auto; min-height: 80px; }

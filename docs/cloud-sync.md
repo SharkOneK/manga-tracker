@@ -19,6 +19,21 @@ mehreren Geräten und Tabs. Code: `src/app.js` (Ablauf), `src/sync-merge.js`
 Gesendet wird 1,5 Sekunden nach der letzten Änderung, beim Wechsel in den Hintergrund,
 bei wiederhergestellter Verbindung und nach einem Fehler alle 30 Sekunden.
 
+## Ältere Stände
+
+Der Trigger `collections_keep_version` hebt bei jeder Änderung an `data` den vorherigen
+Stand in `collection_versions` auf (Migration `20261224_phase90_collection_versions.sql`).
+Behalten werden je Sammlung alle Stände der letzten 48 Stunden (höchstens 200) und der
+letzte Stand jedes Tages für die 90 jüngsten Tage mit Änderungen.
+
+- **Lesen** nur angemeldet und nur die eigene Sammlung: `list_my_collection_versions()`
+  und `get_my_collection_version(version_id)`. Die Tabelle selbst ist für `anon` und
+  `authenticated` gesperrt, denn sie enthält private Felder wie Notizen.
+- **Wiederherstellen** (Dashboard, „Ältere Stände") ist eine normale Änderung über den
+  Abgleich. Der Stand davor wird dabei selbst aufgehoben, der Schritt ist also umkehrbar.
+  Entweder kommen nur gelöschte Serien zurück oder der ganze Stand.
+- Wird eine Sammlung gelöscht, verschwinden auch ihre älteren Stände.
+
 ## localStorage
 
 | Schlüssel | Inhalt |

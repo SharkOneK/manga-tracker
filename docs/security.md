@@ -68,11 +68,11 @@ lassen (Audit-Befund 22):
   publishable Key (einziger Aufrufer: `fetchPublicCollection()`, `src/supabase.js:245`).
 
 Diese Bereinigung war nicht nur kosmetisch: Der alte Import-Sync-Gate in `handleImportFile()`
-(`src/app.js:2013`) prüfte `if (_collId && _ownerToken)` — für reine Session-Nutzer
+(`src/app.js:2014`) prüfte `if (_collId && _ownerToken)` — für reine Session-Nutzer
 (Passkey/E-Mail-OTP, kein Adopt-Link) war `_ownerToken` immer `null`, wodurch der Cloud-Sync
 nach einem Import **still übersprungen** wurde, obwohl der Erfolgs-Toast erschien (stiller
 Datenverlust, Audit-Befund 22). Seit Phase 84 entscheidet die reine Funktion
-`importSyncDecision(mode, collId)` (`src/app.js:2073`, aufgerufen mit `getAppMode()` und
+`importSyncDecision(mode, collId)` (`src/app.js:2074`, aufgerufen mit `getAppMode()` und
 `_collId`) dreiwertig: `'sync'` löst `pushCloud()` aus, `'no-collection'` zeigt einen
 Hinweis-Toast statt stillem Skip, `'skip'` verhindert jeden Schreibversuch außerhalb von
 `cloud-owner-edit`. `canWriteCloud()` bleibt am Aufrufort zusätzlich als zweiter Gürtel stehen.
@@ -131,7 +131,7 @@ eine Spalte `created_at`
 (`supabase/migrations/20261002_phase86_create_my_collection.sql:58`) — bewusst **ohne**
 jeden Grant, also für `anon`/`authenticated` unsichtbar.
 
-Clientseitig rufen `createMyCollection()` (`src/supabase.js:450`) und
+Clientseitig rufen `createMyCollection()` (`src/supabase.js:472`) und
 `startOwnCollection()` (`src/app.js:1335`) diesen Pfad auf; der Button dafür steht im
 Banner `id="no-collection-banner"` (`index.html:99`), das ausschließlich im Zustand
 „angemeldet, aber noch keine Sammlung" sichtbar ist.
@@ -240,6 +240,13 @@ Sammlung: erster Aufruf `created`, zweiter Aufruf `exists` mit identischer `coll
 sign-ins" aus) waren vor dem Anwenden erfüllt — Details in der Apply-Checkliste am
 Dateiende der Migration.
 
+**Ältere Stände (Phase 90).** `collection_versions` enthält vollständige private Stände und
+hat deshalb RLS ohne Policy und keine Tabellenrechte für `anon`/`authenticated`. Lesbar ist
+sie nur über `list_my_collection_versions()` und `get_my_collection_version(version_id)`,
+beide `security definer`, an `auth.uid()` gebunden und nur für `authenticated` ausführbar
+(`supabase/migrations/20261224_phase90_collection_versions.sql`). Einen RPC zum Ändern oder
+Löschen älterer Stände gibt es nicht. Aufbewahrung und Ablauf: `docs/cloud-sync.md`.
+
 ## Client-Härtung
 
 Aktueller CSP-Ist-Stand, wörtlich aus `index.html:5` (`Content-Security-Policy`):
@@ -279,12 +286,12 @@ style-src 'self'; upgrade-insecure-requests;
 ## PWA und Service Worker
 
 Seit Phase 69 liefert `sw.js` einen Service Worker aus, Phase 73 hat ihn an die erweiterte
-CSP angepasst. Aktuell: `CACHE_VERSION = 'mt-pwa-v13'` (Bereich „Serien & Anime“ entfernt).
+CSP angepasst. Aktuell: `CACHE_VERSION = 'mt-pwa-v15'` (ältere Stände der Sammlung).
 
-- Non-GET-Requests werden nie abgefangen — `request.method !== 'GET'` (`sw.js:73`) führt zu
+- Non-GET-Requests werden nie abgefangen — `request.method !== 'GET'` (`sw.js:75`) führt zu
   `return` — Supabase-Writes und RPC-POSTs laufen am Service Worker vorbei.
 - Cross-Origin-Requests werden durchgelassen — `url.origin !== self.location.origin`
-  (`sw.js:87`) führt ebenfalls zu `return`: Supabase-Antworten und Auth-Token werden dadurch
+  (`sw.js:89`) führt ebenfalls zu `return`: Supabase-Antworten und Auth-Token werden dadurch
   **niemals** gecacht.
 - `data/*.json` läuft Network-First mit Cache-Fallback, die App-Shell (`index.html` und
   statische Assets) läuft Cache-First.

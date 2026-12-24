@@ -291,6 +291,17 @@
   </div>
 </div>
 
+<!-- Phase 90 — Ältere Stände der Sammlung. Inhalt rendert src/app.js. -->
+<div class="overlay hidden" id="history-overlay">
+  <div class="modal" id="history-modal" role="dialog" aria-modal="true" aria-labelledby="history-title">
+    <div class="modal-header">
+      <h2 id="history-title">Ältere Stände</h2>
+      <button class="close-btn" data-action="close-history" aria-label="Ältere Stände schließen">✕</button>
+    </div>
+    <div class="modal-body" id="history-body" aria-live="polite"></div>
+  </div>
+</div>
+
 <!-- Teilen & Sichtbarkeit: Der Schalter schreibt collections.visibility, die Datenbank setzt sie durch. -->
 <div class="overlay hidden" id="share-overlay">
   <div class="modal" id="share-modal" role="dialog" aria-modal="true" aria-labelledby="share-title">

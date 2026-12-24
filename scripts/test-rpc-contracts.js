@@ -308,6 +308,8 @@ console.log('\nPhase 68 - Supabase-RPC-Vertragstests\n');
     'submit_release_intake_candidate',
     'submit_manga_catalog_candidate',
     'create_my_collection',
+    'list_my_collection_versions',
+    'get_my_collection_version',
   ];
 
   // Testnamen zaehlen bewusst KNOWN_RPCS.length statt einer harten Zahl — sonst

@@ -46,7 +46,11 @@ function createCloud(data) {
   let tick = 0;
   const cloud = {
     data, version: 'v0', writes: 0, reads: 0, online: true, readDelay: 0, loseResponse: false, owned: true,
-    write(next) { cloud.data = clone(next); cloud.version = '2026-01-01T00:00:00.' + String(++tick).padStart(6, '0') + '+00:00'; },
+    versions: [], // wie der Trigger collections_keep_version
+    write(next) {
+      cloud.versions.unshift({ id: tick + 1, saved_at: `2026-01-01T10:${String(tick).padStart(2, '0')}:00+00:00`, data: cloud.data });
+      cloud.data = clone(next); cloud.version = '2026-01-01T00:00:00.' + String(++tick).padStart(6, '0') + '+00:00';
+    },
     find(title) { return cloud.data.m.find((m) => m.title === title); },
     titles() { return cloud.data.m.map((m) => m.title); },
   };
@@ -68,6 +72,13 @@ async function openDevice(browser, base, cloud, opts) {
       const result = cloud.owned ? 'exists' : 'created';
       cloud.owned = true;
       return json({ result, collection_id: COLL });
+    }
+    if (url.pathname.endsWith('/list_my_collection_versions')) {
+      return json(cloud.versions.map((v) => ({ id: v.id, saved_at: v.saved_at, series_count: v.data.m.length })));
+    }
+    if (url.pathname.endsWith('/get_my_collection_version')) {
+      const version = cloud.versions.find((v) => v.id === req.postDataJSON().version_id);
+      return json(version ? version.data : null);
     }
     if (url.pathname.endsWith('/get_owner_collection_for_user')) {
       cloud.reads++;
@@ -313,6 +324,52 @@ const PUSH_WAIT = 2100; // Sync-Verzögerung (1500 ms) plus Puffer
     cloud.online = true;
     assert.strictEqual(await d.page.evaluate(() => window.MangaTrackerSync.flush()), true);
     assert.strictEqual(cloud.find('Alpha').bands['1'], 'completed');
+  });
+
+  const openOldest = async (d) => {
+    await d.page.evaluate(() => setTab('dashboard'));
+    await d.page.click('[data-action="open-history"]');
+    await d.page.locator('.history-row').last().click();
+    await d.page.waitForSelector('[data-action="restore-version"]');
+  };
+
+  await test('Ältere Stände: gelöschte Serie zurückholen, spätere Änderungen bleiben', sample(), {}, async (d, cloud) => {
+    await d.page.evaluate(() => { openEdit('b'); doDelete(); });
+    await d.page.waitForTimeout(PUSH_WAIT);
+    await d.setBand('a', 'completed');
+    await d.page.waitForTimeout(PUSH_WAIT);
+    await openOldest(d);
+    assert.match(await d.page.textContent('#history-body'), /Seitdem gelöscht \(1\): Beta/);
+    await d.page.click('[data-action="restore-missing"]');
+    await d.page.waitForTimeout(600);
+    assert.match(await d.toast(), /1 Serie\(n\) zurückgeholt/);
+    assert.deepStrictEqual(cloud.titles().sort(), ['Alpha', 'Beta', 'Gamma']);
+    assert.strictEqual(cloud.find('Alpha').bands['1'], 'completed');
+    assert.strictEqual(await d.dirty(), false);
+  });
+
+  await test('Ältere Stände: ganzer Stand kommt zurück und ist selbst umkehrbar', sample(), {}, async (d, cloud) => {
+    await d.page.evaluate(() => { openEdit('b'); doDelete(); });
+    await d.add('Neu');
+    await d.page.waitForTimeout(PUSH_WAIT);
+    await openOldest(d);
+    await d.page.click('[data-action="restore-version"]');
+    await d.page.waitForTimeout(600);
+    assert.deepStrictEqual(cloud.titles(), ['Alpha', 'Beta', 'Gamma']);
+    assert.deepStrictEqual(await d.titles(), ['Alpha', 'Beta', 'Gamma']);
+    assert.deepStrictEqual(cloud.versions[0].data.m.map((m) => m.title), ['Alpha', 'Gamma', 'Neu']);
+  });
+
+  await test('Ältere Stände: ohne Verbindung wird nichts verändert', sample(), {}, async (d, cloud) => {
+    await d.page.evaluate(() => { openEdit('b'); doDelete(); });
+    await d.page.waitForTimeout(PUSH_WAIT);
+    await openOldest(d);
+    cloud.online = false;
+    await d.page.click('[data-action="restore-version"]');
+    await d.page.waitForTimeout(600);
+    assert.match(await d.toast(), /Nicht wiederhergestellt/);
+    assert.deepStrictEqual(await d.titles(), ['Alpha', 'Gamma']);
+    assert.strictEqual(await d.dirty(), false);
   });
 
   await browser.close();
