@@ -17,8 +17,9 @@
 // sync-merge.js). v11 wurde nie ausgeliefert.
 // Bump auf v13 — Bereich „Serien & Anime“ entfernt: index.html (CSP, Markup) und
 // app.js ändern sich, anilist-utils.js entfällt.
+// Bump auf v14 — Schalter „Sammlung privat“ (index.html, app.js, supabase.js, styles.css).
 // Bump auf v15 — Ältere Stände wiederherstellen (index.html, app.js, supabase.js,
-// styles.css). v14 gehört zum Privat-Schalter.
+// styles.css).
 const CACHE_VERSION = 'mt-pwa-v15';
 
 // App-Shell: statische Dateien, die nach dem ersten Online-Besuch offline

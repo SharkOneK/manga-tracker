@@ -40,13 +40,13 @@ Header, der eines mitsendet — siehe Ist-Stand unten.
 - Der Client hält die Session im `localStorage` und holt vor jedem privilegierten Request
   ein frisches Access-Token über `ensureFreshAccessToken()` (`src/supabase.js:126`), das bei
   Bedarf per Refresh-Token erneuert wird. Aufrufer sind u. a. `fetchCollection()`
-  (`src/supabase.js:188`), `submitReleaseIntakeCandidate()` (`src/supabase.js:240`),
-  `submitMangaCatalogCandidate()` (`src/supabase.js:314`) und `patchCollection()`
-  (`src/supabase.js:394`). Liefert die Funktion `null`, gilt der Nutzer als nicht
+  (`src/supabase.js:188`), `submitReleaseIntakeCandidate()` (`src/supabase.js:270`),
+  `submitMangaCatalogCandidate()` (`src/supabase.js:344`) und `patchCollection()`
+  (`src/supabase.js:424`). Liefert die Funktion `null`, gilt der Nutzer als nicht
   angemeldet — es gibt keinen automatischen Token-Fallback mehr.
 
 **Ist-Stand (Phase 84)**: Der aktive Schreibpfad ist wie oben beschrieben session-only, ohne
-Token-Fallback — `patchCollection()` (`src/supabase.js:394`) hängt ausschließlich an
+Token-Fallback — `patchCollection()` (`src/supabase.js:424`) hängt ausschließlich an
 `ensureFreshAccessToken()` und wirft ohne gültiges Session-Token. Bis Phase 83 lagen im
 Client-Code zusätzlich inerte Reste des früheren Owner-Token-Modells (Adopt-Funktion,
 Token-Header, Wrapper-Variablen); Phase 84 hat sie entfernt, statt sie ersatzlos stehen zu
@@ -65,14 +65,14 @@ lassen (Audit-Befund 22):
   gesetzt, nicht mehr über einen Adopt-Link.
 - `anonHeaders()` (`src/supabase.js:50-55`) ersetzt die frühere `headers(ownerToken, write)` —
   es gibt keinen `x-owner-token`-Zweig mehr, nur noch `apikey` + `Authorization` mit dem
-  publishable Key (einziger Aufrufer: `fetchPublicCollection()`, `src/supabase.js:215`).
+  publishable Key (einziger Aufrufer: `fetchPublicCollection()`, `src/supabase.js:245`).
 
 Diese Bereinigung war nicht nur kosmetisch: Der alte Import-Sync-Gate in `handleImportFile()`
-(`src/app.js:1953`) prüfte `if (_collId && _ownerToken)` — für reine Session-Nutzer
+(`src/app.js:2014`) prüfte `if (_collId && _ownerToken)` — für reine Session-Nutzer
 (Passkey/E-Mail-OTP, kein Adopt-Link) war `_ownerToken` immer `null`, wodurch der Cloud-Sync
 nach einem Import **still übersprungen** wurde, obwohl der Erfolgs-Toast erschien (stiller
 Datenverlust, Audit-Befund 22). Seit Phase 84 entscheidet die reine Funktion
-`importSyncDecision(mode, collId)` (`src/app.js:2013`, aufgerufen mit `getAppMode()` und
+`importSyncDecision(mode, collId)` (`src/app.js:2074`, aufgerufen mit `getAppMode()` und
 `_collId`) dreiwertig: `'sync'` löst `pushCloud()` aus, `'no-collection'` zeigt einen
 Hinweis-Toast statt stillem Skip, `'skip'` verhindert jeden Schreibversuch außerhalb von
 `cloud-owner-edit`. `canWriteCloud()` bleibt am Aufrufort zusätzlich als zweiter Gürtel stehen.
@@ -131,8 +131,8 @@ eine Spalte `created_at`
 (`supabase/migrations/20261002_phase86_create_my_collection.sql:58`) — bewusst **ohne**
 jeden Grant, also für `anon`/`authenticated` unsichtbar.
 
-Clientseitig rufen `createMyCollection()` (`src/supabase.js:442`) und
-`startOwnCollection()` (`src/app.js:1279`) diesen Pfad auf; der Button dafür steht im
+Clientseitig rufen `createMyCollection()` (`src/supabase.js:472`) und
+`startOwnCollection()` (`src/app.js:1335`) diesen Pfad auf; der Button dafür steht im
 Banner `id="no-collection-banner"` (`index.html:99`), das ausschließlich im Zustand
 „angemeldet, aber noch keine Sammlung" sichtbar ist.
 
@@ -164,8 +164,7 @@ nachgewiesen per Grep im Testskript (siehe „Automatische Guards"). Neu angeleg
 Sammlungen tragen in `data` und `public_data` genau die kanonische leere Projektion
 (`schemaVersion` plus leeres `m`-Array, identisch zu dem, was
 `buildPublicCollectionData()` im Client für eine leere Sammlung liefert) und
-`visibility = 'public'`. Letzteres ist bewusst so: es gibt noch keine
-Sichtbarkeits-UI, ein privater Default würde den Teilen-Link ins Leere zeigen. Die neue
+`visibility = 'public'` (umschaltbar, siehe „Sichtbarkeit umschalten"). Die neue
 Spalte `created_at` ist **nicht** Teil der View und hat keinen Grant — die öffentliche
 Ausgabe enthält also kein einziges neues Feld.
 
@@ -175,12 +174,25 @@ gezielt abrufen, sondern auch **auflisten**. Jede über Phase 86 angelegte Samml
 ab dem ersten Eintrag weltweit lesbar und aufzählbar, ohne dass der Eigentümer je „teilen"
 geklickt hat. Der Mechanismus ist Alt-Bestand (Phase 21b/27b), **neu ist die Reichweite**:
 vorher der Eigentümer plus Empfänger eines Teilen-Links, jetzt jeder, der sich registriert.
-Das ist eine bewusste Entscheidung (Annahme A3 der Phase-86-Spec: ohne Sichtbarkeits-UI
-wäre ein privater Default ein toter Teilen-Link), aber eine, die der Nutzer vor dem Klick
-wissen soll — deshalb nennen sowohl der Banner-Text `id="no-collection-banner"`
-(`index.html:99`) als auch der Erfolgs-Toast in `createCollectionFeedback()`
-(`src/app.js:1206`) die öffentliche Lesbarkeit ausdrücklich. Ein
-Sichtbarkeits-Umschalter bleibt Backlog-Kandidat.
+Deshalb nennen der Banner-Text `id="no-collection-banner"` und der Erfolgs-Toast in
+`createCollectionFeedback()` die öffentliche Lesbarkeit und den Weg zum Privatstellen.
+
+## Sichtbarkeit umschalten
+
+Der Schalter „Sammlung privat" steht im Dialog hinter 🔗 (`id="share-overlay"`). Er schreibt
+`collections.visibility` (`'public'` oder `'private'`, per Check-Constraint) direkt über
+PostgREST. Dafür hat nur `authenticated` ein Update-Recht auf diese eine Spalte; die Policy
+`collections_update_owner` begrenzt es auf die eigene Zeile
+(`supabase/migrations/20261224_phase91_collection_visibility.sql`).
+
+Durchgesetzt wird „privat" in der Datenbank, nicht in der Oberfläche: Die Policy
+`collections_select_public_projection` und die View geben nur Zeilen mit
+`visibility = 'public'` heraus. Direkte Abfragen von `public.collections` und der View
+liefern für Fremde dann keine Zeile, auch nicht mit bekannter ID. `public_data` wird
+weiter geschrieben, damit die Sammlung nach dem Zurückschalten sofort aktuell ist.
+
+Wer neue Tabellen mit Sammlungsdaten anlegt (z. B. ältere Stände), darf sie nicht für `anon`
+lesbar machen, sonst wäre „privat" umgehbar.
 
 ## RPC-Rechte
 
@@ -274,12 +286,12 @@ style-src 'self'; upgrade-insecure-requests;
 ## PWA und Service Worker
 
 Seit Phase 69 liefert `sw.js` einen Service Worker aus, Phase 73 hat ihn an die erweiterte
-CSP angepasst. Aktuell: `CACHE_VERSION = 'mt-pwa-v13'` (Bereich „Serien & Anime“ entfernt).
+CSP angepasst. Aktuell: `CACHE_VERSION = 'mt-pwa-v15'` (ältere Stände der Sammlung).
 
-- Non-GET-Requests werden nie abgefangen — `request.method !== 'GET'` (`sw.js:74`) führt zu
+- Non-GET-Requests werden nie abgefangen — `request.method !== 'GET'` (`sw.js:75`) führt zu
   `return` — Supabase-Writes und RPC-POSTs laufen am Service Worker vorbei.
 - Cross-Origin-Requests werden durchgelassen — `url.origin !== self.location.origin`
-  (`sw.js:88`) führt ebenfalls zu `return`: Supabase-Antworten und Auth-Token werden dadurch
+  (`sw.js:89`) führt ebenfalls zu `return`: Supabase-Antworten und Auth-Token werden dadurch
   **niemals** gecacht.
 - `data/*.json` läuft Network-First mit Cache-Fallback, die App-Shell (`index.html` und
   statische Assets) läuft Cache-First.
