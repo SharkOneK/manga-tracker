@@ -2,7 +2,7 @@
 <html lang="de">
 <head>
 <meta charset="UTF-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; base-uri 'self'; object-src 'none'; frame-ancestors 'none'; connect-src 'self' https://sssxiqtnkctvyghyrqff.supabase.co https://api.manga-passion.de https://graphql.anilist.co; img-src 'self' data: https:; script-src 'self'; style-src 'self'; upgrade-insecure-requests;">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; base-uri 'self'; object-src 'none'; frame-ancestors 'none'; connect-src 'self' https://sssxiqtnkctvyghyrqff.supabase.co https://api.manga-passion.de; img-src 'self' data: https:; script-src 'self'; style-src 'self'; upgrade-insecure-requests;">
 <meta name="referrer" content="no-referrer">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Manga Tracker 🇩🇪</title>
@@ -101,15 +101,6 @@
         <button class="readonly-btn" data-action="start-own-collection">✨ Eigene Sammlung starten</button>
       </div>
 
-      <!-- Phase 74: Top-Level-Modus-Umschalter (primäre Achse). Bewusst als eigene
-           Leiste in .main-inner OBERHALB von #tabs — nicht innerhalb #tabs/#toolbar,
-           die in Dashboard/Kalender ausgeblendet werden. Der Umschalter bleibt in
-           allen Tabs sichtbar. CSP-konform per Event-Delegation (data-action). -->
-      <div class="tabs segmented mode-switch" id="mode-switch" role="tablist" aria-label="Anzeige-Modus">
-        <div class="tab" role="tab" tabindex="0" aria-selected="false" data-action="set-mode" data-mode="manga">📚 Manga</div>
-        <div class="tab" role="tab" tabindex="0" aria-selected="false" data-action="set-mode" data-mode="series">🎬 Serien &amp; Anime</div>
-      </div>
-
       <div class="tabs segmented" id="tabs" role="tablist" aria-label="Regal">
         <div class="tab active" role="tab" tabindex="0" aria-selected="true" data-tab="reading"><span class="tab-lbl" data-status="reading">📖 Lese ich</span> <span class="badge" id="c-reading">0</span></div>
         <div class="tab" role="tab" tabindex="0" aria-selected="false" data-tab="completed"><span class="tab-lbl" data-status="completed">✅ Gelesen</span> <span class="badge" id="c-completed">0</span></div>
@@ -122,14 +113,6 @@
         <span class="search-hint" id="search-hint"></span>
         <select class="sort-select" id="pub-filter" title="Verlag filtern" aria-label="Verlag filtern">
           <option value="">Alle Verlage</option>
-        </select>
-        <!-- Phase 72/74: Serie/Anime-Unterfilter INNERHALB des Serien-Modus. Nur sichtbar,
-             wenn die Modus-Teilmenge mehr als einen Typ enthält (updateMediaFilter() über
-             mediaModeItems()). Im Manga-Modus immer versteckt — daher keine „Manga“-Option. -->
-        <select class="sort-select hidden" id="media-filter" title="Serie/Anime filtern" aria-label="Serie oder Anime filtern">
-          <option value="">Alle</option>
-          <option value="series">Serie</option>
-          <option value="anime">Anime</option>
         </select>
         <select class="sort-select" id="sort-select" title="Sortierung" aria-label="Sortierung">
           <option value="az">A–Z</option>
@@ -169,10 +152,6 @@
       <div class="form-group">
         <label for="f-title">Titel *</label>
         <input id="f-title" type="text" placeholder="z.B. Fullmetal Alchemist">
-        <!-- Phase 73/87: Einstieg in die AniList-Anime-Suche (nur im Hinzufügen-Kontext UND nur im Serien-Modus sichtbar, s. src/app.js openAdd()) -->
-        <button type="button" class="form-wide-action hidden" id="btn-anilist-search" data-action="open-anilist-search" title="Anime bei AniList suchen und übernehmen">🔍 Anime bei AniList suchen</button>
-        <!-- Phase 75: Einstieg in den TMDB-Serienkatalog (nur im Hinzufügen-Kontext, nur im Serien-Modus sichtbar) -->
-        <button type="button" class="form-wide-action hidden" id="btn-tmdb-search" data-action="open-tmdb-search" title="Realserie im TMDB-Katalog suchen und übernehmen">🔍 Serie im TMDB-Katalog suchen</button>
       </div>
       <div class="row2">
         <div class="form-group">
@@ -196,17 +175,6 @@
             <option>Tokyopop</option>
             <option>Yomeru</option>
             <option value="Anderer">Anderer</option>
-          </select>
-        </div>
-        <div class="form-group">
-          <label>Medientyp</label>
-          <!-- Phase 87: Optionen werden laufzeitseitig modusabhängig gefiltert
-               (hidden + disabled) über syncMediaTypeOptions() in src/app.js —
-               keine Struktur-/ID-Änderung hier, s. MODE_MEDIA_TYPES. -->
-          <select id="f-mediatype">
-            <option value="manga">Manga</option>
-            <option value="series">Serie</option>
-            <option value="anime">Anime</option>
           </select>
         </div>
         <div class="form-group">
@@ -304,54 +272,6 @@
   </div>
 </div>
 
-<!-- AniList-Such-Overlay (Phase 73) — nutzt dieselbe Modal-/Overlay-CSS wie das
-     Release-Preview-Overlay, keine neuen Designprimitive. Sichtbarkeit ausschließlich
-     über die Klasse `hidden` (siehe openAniListSearch()/closeAniListSearch()). -->
-<div class="overlay anilist-overlay hidden" id="anilist-overlay">
-  <div class="modal" id="anilist-modal" role="dialog" aria-modal="true" aria-labelledby="anilist-title">
-    <div class="modal-header">
-      <h2 id="anilist-title">Anime bei AniList suchen</h2>
-      <button class="close-btn" data-action="close-anilist-search" aria-label="Suche schließen">✕</button>
-    </div>
-    <div class="modal-body">
-      <div class="form-group">
-        <label for="anilist-search-input">Titel</label>
-        <input id="anilist-search-input" type="search" placeholder="z.B. Attack on Titan" autocomplete="off">
-        <button type="button" class="form-wide-action" id="btn-anilist-run" data-action="run-anilist-search">🔍 Suchen</button>
-      </div>
-      <div class="release-preview-body" id="anilist-results"></div>
-    </div>
-    <div class="modal-footer">
-      <button class="btn-full btn-cancel-full" data-action="close-anilist-search">Schließen</button>
-    </div>
-  </div>
-</div>
-
-<!-- TMDB-Such-Overlay (Phase 75) — nutzt dieselbe Modal-/Overlay-CSS wie das
-     AniList-Overlay, keine neuen Designprimitive. Anders als AniList findet hier
-     KEIN Netzzugriff statt: der Katalog (data/tmdb-series-catalog.json) ist beim
-     Öffnen bereits geladen, die Eingabe filtert nur clientseitig (siehe
-     filterTmdbResults()/renderTmdbResults()). Sichtbarkeit ausschließlich über
-     die Klasse `hidden` (siehe openTmdbSearch()/closeTmdbSearch()). -->
-<div class="overlay tmdb-overlay hidden" id="tmdb-overlay">
-  <div class="modal" id="tmdb-modal" role="dialog" aria-modal="true" aria-labelledby="tmdb-title">
-    <div class="modal-header">
-      <h2 id="tmdb-title">Serie im TMDB-Katalog suchen</h2>
-      <button class="close-btn" data-action="close-tmdb-search" aria-label="Suche schließen">✕</button>
-    </div>
-    <div class="modal-body">
-      <div class="form-group">
-        <label for="tmdb-search-input">Titel</label>
-        <input id="tmdb-search-input" type="search" placeholder="z.B. Game of Thrones" autocomplete="off">
-      </div>
-      <div class="release-preview-body" id="tmdb-results"></div>
-    </div>
-    <div class="modal-footer">
-      <button class="btn-full btn-cancel-full" data-action="close-tmdb-search">Schließen</button>
-    </div>
-  </div>
-</div>
-
 <!-- Phase 53 — Konto-Sheet (mobiler Login-Einstiegspunkt). Nutzt bestehende Modal/Overlay-CSS.
      Zweiter Auth-Render-Slot per KLASSE .auth-controls (keine doppelte ID); auth.js rendert
      dieselbe UI/State per querySelectorAll in alle Slots. -->
@@ -378,7 +298,6 @@
 <script src="./src/utils.js"></script>
 <script src="./src/supabase.js"></script>
 <script src="./src/release-utils.js"></script>
-<script src="./src/anilist-utils.js"></script>
 <script src="./src/auth.js"></script>
 <script src="./src/app.js"></script>
 <script src="./src/sw-register.js" defer></script>

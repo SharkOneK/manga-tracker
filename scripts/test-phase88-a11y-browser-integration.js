@@ -168,11 +168,11 @@ const MOBILE = { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch
       await page.waitForTimeout(150);
       let sel = await page.evaluate(() => Array.from(document.querySelectorAll('#tabs .tab')).map((t) => t.dataset.tab + ':' + t.getAttribute('aria-selected') + ':' + t.getAttribute('role') + ':' + t.getAttribute('tabindex')));
       if (!sel.includes('owned:true:tab:0') || !sel.includes('reading:false:tab:0')) throw new Error('Regal-Tabs: ' + sel.join(','));
-      await page.focus('#mode-switch .tab[data-mode="series"]');
+      await page.focus('#tabs .tab[data-tab="wishlist"]');
       await page.keyboard.press(' ');
       await page.waitForTimeout(150);
-      const mode = await page.evaluate(() => Array.from(document.querySelectorAll('#mode-switch .tab')).map((t) => t.dataset.mode + ':' + t.getAttribute('aria-selected')));
-      if (!mode.includes('series:true') || !mode.includes('manga:false')) throw new Error('Modus-Tabs: ' + mode.join(','));
+      sel = await page.evaluate(() => Array.from(document.querySelectorAll('#tabs .tab')).map((t) => t.dataset.tab + ':' + t.getAttribute('aria-selected')));
+      if (!sel.includes('wishlist:true') || !sel.includes('owned:false')) throw new Error('Leertaste: ' + sel.join(','));
       if (errors.length) throw new Error(errors.join(' | '));
       await context.close();
     });

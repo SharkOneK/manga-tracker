@@ -181,72 +181,17 @@ async function loadFromCloud() {
 // Müssen vor migrateBands() stehen: die IIFE unten läuft synchron beim Boot,
 // noch bevor das Skript weiter unten ankommt — eine spätere const-Deklaration
 // (TDZ) würde hier einen ReferenceError auslösen.
+// 'series'/'anime' bleiben gültige Werte, obwohl die App nur noch Manga zeigt: sonst
+// würden die Migrationen gespeicherte Alt-Einträge still zu Manga umschreiben.
 const MEDIA_TYPES = ['manga', 'series', 'anime'];
 const SCHEMA_VERSION = 3;
 
-// ─── Phase 74: Anzeige-Modus Manga vs. Serien & Anime ─────────────────────
-// Der Modus ist eine reine ANZEIGESCHICHT (E1/E2): dieselbe db.m-Sammlung, nur
-// gefiltert. Es wird NICHTS getrennt gespeichert (Migration/Save/Import/Public
-// Projection/Delete/Dedup laufen weiter über das volle db.m).
-//
-// MODE_MEDIA_TYPES ordnet jeden MEDIA_TYPES-Eintrag genau EINEM Modus zu. Der
-// statische fail-closed Guard in smoke-test-static.js stellt sicher, dass kein
-// künftiger Medientyp unerreichbar wird (Analogon zum Phase-72-F4-Guard).
-const MODE_MEDIA_TYPES = { manga: ['manga'], series: ['series', 'anime'] };
-
-// E5 — zentrale Term-Mapping-Strategie statt verstreuter if/else. AUSSCHLIESSLICH
-// interne Konstanten (niemals Fremdtext wie m.title/genres/pub) → der Escaping-
-// Guard 73a/73b bleibt unberührt. Die Manga-Werte sind WORTGLEICH zu den heutigen
-// Strings (Nicht-Regressions-Anker).
-const MODE_TERMS = {
-  manga: {
-    volumeUnit:  'Bände',    // side-vol-total: „N Bände“
-    bandWord:    'Band',     // Kalender-/Kauf-Zeilen: „Band N“
-    bandSuffix:  'e',        // Plural: „Band“ → „Bande“ (bestehendes Verhalten)
-    buy:         'Zu kaufen',
-    toRead:      'Zu lesen',
-    publishers:  'Verlage',
-    // Phase 87: mediaWord folgt appMode, NICHT dem gewählten mediaType — appMode
-    // === 'series' deckt 'series' UND 'anime' ab, daher der kombinierte Begriff
-    // im series-Zweig unten. Manga-Werte sind wortgleich zu den heutigen Strings
-    // (Nicht-Regressions-Anker).
-    mediaWord:        'Manga',
-    emptyReadingHint: 'Füge Mangas hinzu, die du gerade liest.',
-  },
-  series: {
-    volumeUnit:  'Folgen',
-    bandWord:    'Folge',
-    bandSuffix:  'n',        // „Folge“ → „Folgen“
-    buy:         'Zu kaufen',
-    toRead:      'Weiterschauen',
-    publishers:  'Anbieter',
-    mediaWord:        'Serie/Anime',
-    emptyReadingHint: 'Füge Serien oder Animes hinzu, die du gerade schaust.',
-  },
-};
-
-// appMode ∈ 'manga' | 'series' ('series' bündelt Serien UND Anime). Persistenz
-// NUR in localStorage['mtMode'], Default 'manga'. KEIN Feld pro Eintrag. Der
-// tatsächliche Boot-Wert wird vor dem ersten render() aus localStorage gelesen
-// (initAppMode(), s. Init-Block ganz unten).
-let appMode = 'manga';
-
-// Ein Eintrag ohne mediaType zählt als Manga (|| 'manga') — deckt Alt-/Fremddaten.
-function inActiveMode(m) {
-  return MODE_MEDIA_TYPES[appMode].includes((m && m.mediaType) || 'manga');
-}
-
-// E1 — DER zentrale Accessor. ALLE Anzeige-/Zählpfade rechnen hierüber statt
-// direkt über db.m. Die Datenschicht bleibt bewusst am vollen db.m.
-function mediaModeItems() {
-  return db.m.filter(inActiveMode);
-}
-
-// Liefert das modusabhängige Label für `key` (reine Konstante). Fällt für
-// unbekannte Keys auf den Manga-Wert zurück (Nicht-Regressions-sicher).
-function term(key) {
-  const t = MODE_TERMS[appMode] || MODE_TERMS.manga;
-  return (key in t) ? t[key] : (MODE_TERMS.manga[key] || '');
+// Der Bereich „Serien & Anime“ wurde entfernt. Früher gespeicherte Serien-/Anime-
+// Einträge bleiben in db.m erhalten (Backup, Import, Cloud-Sync), werden aber
+// nirgends angezeigt oder gezählt. ALLE Anzeige-/Zählpfade rechnen deshalb über
+// mangaItems() statt direkt über db.m. Ohne mediaType zählt ein Eintrag als Manga.
+function mangaItems() {
+  return db.m.filter(m => ((m && m.mediaType) || 'manga') === 'manga');
 }
 
 // ─── Migration: owned/current/status → bands ──────────────────────────────
@@ -343,19 +288,18 @@ function mCollectionStatus(m) {
 // ─── Modal Band-Manager state ──────────────────────────────────────────────
 let modalBands = {};
 let modalBandCovers = {};
-// Phase 74: Sammlungsstatus-Labels modusabhängig. Manga-Werte wortgleich zum bisherigen
-// ST_LABEL (Nicht-Regressions-Anker), Serien-Modus mit passenden Begriffen. stLabel() liefert
-// „Emoji Wort", stWord() nur das Wort (Sidebar-Nav hat Emoji separat in .nav-ic).
-const MODE_STATUS = {
-  manga:  { owned: { e: '📚', w: 'Zu lesen' },      reading: { e: '📖', w: 'Lese ich' },   completed: { e: '✅', w: 'Gelesen' } },
-  series: { owned: { e: '📺', w: 'Weiterschauen' }, reading: { e: '📺', w: 'Schaue ich' }, completed: { e: '✅', w: 'Gesehen' } },
+// Sammlungsstatus-Labels. stLabel() liefert „Emoji Wort", stWord() nur das Wort.
+const ST_LABELS = {
+  owned:     { e: '📚', w: 'Zu lesen' },
+  reading:   { e: '📖', w: 'Lese ich' },
+  completed: { e: '✅', w: 'Gelesen' },
 };
 // Fallback bewusst `undefined` (nicht der rohe Eingabewert): erhält die alte
 // ST_LABEL[x]-Semantik, damit die nachgelagerten `|| escapeHtml(...)`-Fallbacks an den
 // DOM-Sinks weiter greifen. Ein roher Rückgabewert würde diese Escaping-Fallbacks
 // aushebeln (manipulierter m.bands-Status → Markup-Injektion).
-function stLabel(st) { const x = (MODE_STATUS[appMode] || MODE_STATUS.manga)[st]; return x ? x.e + ' ' + x.w : undefined; }
-function stWord(st)  { const x = (MODE_STATUS[appMode] || MODE_STATUS.manga)[st]; return x ? x.w : undefined; }
+function stLabel(st) { const x = ST_LABELS[st]; return x ? x.e + ' ' + x.w : undefined; }
+function stWord(st)  { const x = ST_LABELS[st]; return x ? x.w : undefined; }
 const ST_CYCLE = { owned: 'reading', reading: 'completed', completed: 'owned' };
 
 function renderBandMgr() {
@@ -543,7 +487,7 @@ async function mpSyncAll() {
   const btn = document.querySelector('[data-action="mp-sync-all"]');
   const previousLabel = btn ? btn.textContent : '';
   if (btn) { btn.disabled = true; btn.textContent = '⏳ Cover werden geladen…'; }
-  const list = db.m.filter(m => mOwned(m) > 1 && m.mpEditionId !== 'none');
+  const list = mangaItems().filter(m => mOwned(m) > 1 && m.mpEditionId !== 'none');
   let ok = 0, miss = 0, cancelled = false;
   for (const m of list) {
     try {
@@ -558,431 +502,6 @@ async function mpSyncAll() {
   toast(`${cancelled?'⏹':'✅'} ${ok} aktualisiert · ${miss} ohne Treffer${cancelled?' (Abbruch)':''}`);
   if (btn) { btn.disabled = !canEditLocal(); btn.textContent = previousLabel || 'Alle Band-Cover laden'; }
   _mpBusy = false;
-}
-
-// ─── AniList (Anime-Import, Phase 73) ────────────────────────────────────
-// Mapping-/Normalisierungslogik liegt in src/anilist-utils.js (UMD, offline in Node
-// testbar). Hier nur der Fetch-Glue und die UI — analog zum Manga-Passion-Muster
-// oben, das ebenfalls direkt aus dem Browser gegen eine öffentliche API spricht.
-const AniListUtils = window.MangaTrackerAniListUtils;
-const ANILIST_ENDPOINT = 'https://graphql.anilist.co';
-const ANILIST_TIMEOUT_MS = 8000;
-const ANILIST_PER_PAGE = 10;
-
-const ANILIST_ERROR_LABEL = {
-  'timeout':      '⏱ AniList antwortet nicht (Zeitüberschreitung). Bitte später erneut versuchen.',
-  'rate-limited': '⏳ AniList bremst gerade zu viele Anfragen aus (Rate Limit).',
-  'http':         '⚠️ AniList meldet einen Fehler. Bitte später erneut versuchen.',
-  'malformed':    '⚠️ Unerwartete Antwort von AniList — Suche abgebrochen.',
-  'empty':        'ℹ️ Keine Treffer bei AniList.',
-  'network':      '⚠️ Keine Verbindung zu AniList möglich.',
-};
-
-const ANILIST_STATUS_LABEL = {
-  RELEASING: 'läuft',
-  FINISHED: 'abgeschlossen',
-  NOT_YET_RELEASED: 'noch nicht gestartet',
-  CANCELLED: 'abgebrochen',
-  HIATUS: 'pausiert',
-};
-
-/**
- * POST auf die AniList-GraphQL-API. `fetchImpl` ist injizierbar, damit die
- * Fehlerpfade ohne Netzzugriff getestet werden können.
- * Rückgabe: { ok:true, list } oder { ok:false, reason, retryAfter }.
- */
-async function anilistFetch(payload, opts) {
-  opts = opts || {};
-  const fetchImpl = opts.fetchImpl || (typeof fetch === 'function' ? fetch.bind(window) : null);
-  const timeoutMs = Number.isFinite(Number(opts.timeoutMs)) ? Number(opts.timeoutMs) : ANILIST_TIMEOUT_MS;
-  if (!fetchImpl) return { ok: false, reason: 'network', retryAfter: null };
-  let res;
-  try {
-    res = await fetchImpl(ANILIST_ENDPOINT, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
-      body: JSON.stringify(payload),
-      // Öffentlicher, lesender Endpunkt: niemals Cookies oder Auth-Header mitschicken.
-      credentials: 'omit',
-      signal: AbortSignal.timeout(timeoutMs),
-    });
-  } catch (e) {
-    return { ok: false, reason: AniListUtils.classifyError(e), retryAfter: null };
-  }
-  let retryAfter = null;
-  try {
-    const raw = res.headers && res.headers.get ? res.headers.get('Retry-After') : null;
-    if (raw !== null && raw !== undefined && String(raw).trim() !== '' && Number.isFinite(Number(raw))) {
-      retryAfter = Number(raw);
-    }
-  } catch (_) { retryAfter = null; }
-  let body = null;
-  try { body = await res.json(); } catch (_) { body = null; }
-  // AniList antwortet auf Fachfehler mit HTTP 200 + errors-Array — res.ok allein
-  // ist deshalb kein Erfolgssignal, classifyError() prüft den Body mit.
-  const reason = AniListUtils.classifyError(null, res.status, body);
-  if (reason) return { ok: false, reason, retryAfter };
-  return { ok: true, list: AniListUtils.extractMediaList(body), retryAfter: null };
-}
-
-// ── Zustand (schreibend) ──────────────────────────────────────────────────
-// Bewusst getrennt von der UI-Spiegelung (Lehre aus Phase 72): reconcile* schreibt
-// nur Zustand und fasst kein DOM an, renderAniListResults() liest nur.
-let _anilistBusy = false;
-let _anilistResults = [];   // aktuelle Trefferliste (rohe AniList-Media-Objekte)
-let _anilistBestId = null;  // id des besten Treffers (nur Hervorhebung, nie Auto-Import)
-let _anilistMessage = '';   // Status-/Fehlermeldung für die Trefferliste
-
-function reconcileAniListSearchState(patch) {
-  const p = patch || {};
-  if (p.results !== undefined) _anilistResults = Array.isArray(p.results) ? p.results : [];
-  if (p.bestId !== undefined) _anilistBestId = p.bestId;
-  if (p.message !== undefined) _anilistMessage = p.message;
-}
-
-// ── UI-Spiegelung (liest Zustand, schreibt keinen) ────────────────────────
-function renderAniListResults() {
-  const el = document.getElementById('anilist-results');
-  if (!el) return;
-  if (!_anilistResults.length) {
-    el.innerHTML = `<div class="release-preview-empty">${escapeHtml(_anilistMessage || 'Titel eingeben und suchen.')}</div>`;
-    return;
-  }
-  // Alle Felder stammen aus einer fremden Quelle → ausschließlich über escapeHtml()
-  // bzw. safeHttpsUrl() in den DOM.
-  const head = _anilistMessage
-    ? `<div class="release-preview-empty">${escapeHtml(_anilistMessage)}</div>`
-    : '';
-  const items = _anilistResults.map(function(media, idx) {
-    const title = AniListUtils.pickTitle(media) || '(ohne Titel)';
-    const total = AniListUtils.normalizeTotal(media.episodes);
-    const meta = [
-      media.seasonYear != null ? String(media.seasonYear) : null,
-      media.format ? String(media.format) : null,
-      total !== null ? `${total} Episoden` : 'Episodenzahl unbekannt',
-      ANILIST_STATUS_LABEL[media.status] || (media.status ? String(media.status) : null),
-    ].filter(Boolean).join(' · ');
-    const cover = AniListUtils.safeCoverUrl(media.coverImage && media.coverImage.large);
-    const isBest = _anilistBestId !== null && Number(media.id) === Number(_anilistBestId);
-    return `<div class="release-match-item">
-      <div class="anilist-hit">
-        ${cover ? `<img class="anilist-hit-cover" src="${escapeHtml(cover)}" alt="" data-remove-on-error>` : ''}
-        <div class="anilist-hit-text">
-          <div class="release-match-title">${escapeHtml(title)}${isBest ? ' <span class="release-preview-small">(bester Treffer)</span>' : ''}</div>
-          <div class="release-match-source">${escapeHtml(meta)}</div>
-        </div>
-      </div>
-      <button type="button" class="add-btn" data-action="anilist-import" data-anilist-index="${escapeHtml(idx)}">＋ Übernehmen</button>
-    </div>`;
-  }).join('<hr class="release-match-separator">');
-  el.innerHTML = head + items;
-}
-
-// Spiegelt nur das Busy-Flag auf den Suchen-Button (Doppelklickschutz).
-function updateAniListBusyUi() {
-  const btn = document.getElementById('btn-anilist-run');
-  if (!btn) return;
-  btn.disabled = _anilistBusy;
-  btn.textContent = _anilistBusy ? '⏳ Suche läuft…' : '🔍 Suchen';
-}
-
-function openAniListSearch() {
-  if (!canEditLocal()) {
-    toast('🔒 Öffentliche Ansicht – Änderungen sind deaktiviert.');
-    return;
-  }
-  const ov = document.getElementById('anilist-overlay');
-  if (!ov) return;
-  reconcileAniListSearchState({ results: [], bestId: null, message: 'Titel eingeben und suchen.' });
-  const input = document.getElementById('anilist-search-input');
-  if (input) input.value = '';
-  renderAniListResults();
-  updateAniListBusyUi();
-  // Sichtbarkeit über die Klasse, nicht über style.display (Lehre aus Phase 72).
-  ov.classList.remove('hidden');
-  setTimeout(function() {
-    const i = document.getElementById('anilist-search-input');
-    if (i) i.focus();
-  }, 50);
-}
-
-function closeAniListSearch() {
-  const ov = document.getElementById('anilist-overlay');
-  if (ov) ov.classList.add('hidden');
-  reconcileAniListSearchState({ results: [], bestId: null, message: '' });
-}
-
-function overlayClickAniList(e) {
-  if (e.target === document.getElementById('anilist-overlay')) closeAniListSearch();
-}
-
-async function runAniListSearch() {
-  if (!canEditLocal()) {
-    toast('🔒 Öffentliche Ansicht – Änderungen sind deaktiviert.');
-    return;
-  }
-  if (_anilistBusy) return;
-  const input = document.getElementById('anilist-search-input');
-  const q = input ? input.value.trim() : '';
-  if (!q) {
-    reconcileAniListSearchState({ results: [], bestId: null, message: '⚠️ Bitte einen Titel eingeben.' });
-    renderAniListResults();
-    return;
-  }
-  _anilistBusy = true;
-  updateAniListBusyUi();
-  reconcileAniListSearchState({ results: [], bestId: null, message: '🔍 Suche bei AniList…' });
-  renderAniListResults();
-  try {
-    const payload = AniListUtils.buildSearchQuery(q, ANILIST_PER_PAGE);
-    let res = await anilistFetch(payload);
-    // Genau ein verzögerter Zweitversuch bei 429, nie eine Retry-Schleife.
-    if (!res.ok && res.reason === 'rate-limited' && res.retryAfter !== null && res.retryAfter > 0 && res.retryAfter <= 5) {
-      reconcileAniListSearchState({ message: `⏳ Rate Limit — neuer Versuch in ${res.retryAfter} s…` });
-      renderAniListResults();
-      await new Promise(function(r) { setTimeout(r, res.retryAfter * 1000); });
-      res = await anilistFetch(payload);
-    }
-    if (!res.ok) {
-      let msg = ANILIST_ERROR_LABEL[res.reason] || ANILIST_ERROR_LABEL.network;
-      if (res.reason === 'rate-limited' && res.retryAfter !== null && res.retryAfter > 0) {
-        msg += ` Bitte ca. ${res.retryAfter} Sekunden warten.`;
-      }
-      reconcileAniListSearchState({ results: [], bestId: null, message: msg });
-      return;
-    }
-    if (!res.list.length) {
-      reconcileAniListSearchState({ results: [], bestId: null, message: ANILIST_ERROR_LABEL.empty });
-      return;
-    }
-    // Es wird NIE automatisch übernommen — die Auswahl bleibt immer beim Nutzer.
-    // pickBestCandidate() dient nur der Hervorhebung und dem Mehrdeutigkeitshinweis.
-    const pick = AniListUtils.pickBestCandidate(q, res.list);
-    reconcileAniListSearchState({
-      results: res.list,
-      bestId: pick.best ? pick.best.id : null,
-      message: pick.ambiguous ? 'ℹ️ Mehrere ähnliche Treffer (z. B. Staffeln/OVAs) — bitte genau prüfen.' : '',
-    });
-  } catch (e) {
-    console.warn('AniList error:', e);
-    reconcileAniListSearchState({ results: [], bestId: null, message: ANILIST_ERROR_LABEL.network });
-  } finally {
-    _anilistBusy = false;
-    updateAniListBusyUi();
-    renderAniListResults();
-  }
-}
-
-function findAniListDuplicate(anilistId) {
-  if (!Number.isFinite(Number(anilistId))) return null;
-  return db.m.find(function(m) {
-    return m && m.externalIds && Number(m.externalIds.anilistId) === Number(anilistId);
-  }) || null;
-}
-
-// Übernahme: schreibt den Eintrag DIREKT in db.m. Bewusst nicht über doSave() —
-// resolveProtectedGenres()/resolveProtectedCover() und die total-Übernahme dort lesen
-// ausschließlich aus `existing` und lieferten für einen neuen Eintrag []/null, womit
-// Genres, Cover und Episodenzahl beim Import lautlos verloren gingen.
-function importAniListMedia(index) {
-  if (!canEditLocal()) {
-    toast('🔒 Öffentliche Ansicht – Änderungen sind deaktiviert.');
-    return;
-  }
-  const i = Number(index);
-  const media = Number.isInteger(i) ? _anilistResults[i] : null;
-  if (!media) { toast('⚠️ Treffer nicht mehr verfügbar — bitte erneut suchen'); return; }
-  const dupe = findAniListDuplicate(media.id);
-  if (dupe) { toast(`⚠️ „${dupe.title}" ist bereits in der Sammlung`); return; }
-  const entry = AniListUtils.mapMediaToEntry(media, {
-    id: uid(),
-    now: Date.now(),
-    wishlist: tab === 'wishlist',
-  });
-  if (!entry) { toast('⚠️ Treffer ohne verwertbaren Titel — nicht übernommen'); return; }
-  // Ähnliche Titel nur warnen, nicht blocken: Staffeln heißen absichtlich ähnlich.
-  const dupes = findDuplicates(entry.title);
-  if (dupes.length > 0) {
-    const names = dupes.map(function(d) { return `„${d.title}"`; }).join('\n');
-    if (!confirm(`⚠️ Ähnlicher Eintrag vorhanden:\n${names}\n\nTrotzdem hinzufügen?`)) return;
-  }
-  db.m.push(entry);
-  persist();
-  closeAniListSearch();
-  closeModal();
-  render();
-  toast(`✅ „${entry.title}" als Anime hinzugefügt`);
-}
-
-// ─── TMDB (Realserien-Import, Phase 75) ──────────────────────────────────
-// Anders als AniList spricht der Client NIE mit TMDB direkt (E2/E3, spec.md
-// Phase 75): das TMDB-Rohmapping (Episoden-/Staffel-Mathematik) läuft
-// server-seitig in scripts/tmdb-provider.js (GitHub Actions, Key als Secret).
-// Der Client liest hier ausschließlich den fertigen, sanitisierten Katalog
-// (data/tmdb-series-catalog.json, read-only) und filtert clientseitig — kein
-// eigenes fetchImpl, kein Netzzugriff, kein Busy-Zustand nötig.
-let _tmdbSearchQuery = '';
-
-// UI-Spiegelung (liest Zustand, schreibt keinen). Jedes Feld stammt aus einer
-// fremden Quelle (TMDB) → ausschließlich über escapeHtml() bzw. safeHttpsUrl()
-// in den DOM — network landet im pub-Feld der Sammlung und ist ab Phase 75
-// erstmals fremdkontrolliert (siehe Escaping-Sweep in der Spec).
-function renderTmdbResults() {
-  const el = document.getElementById('tmdb-results');
-  if (!el) return;
-  if (tmdbCatalogStatus !== 'loaded' || !tmdbCatalog || !Array.isArray(tmdbCatalog.items)) {
-    const msg = tmdbCatalogStatus === 'not-loaded' ? 'Katalog wird geladen…' : 'TMDB-Katalog ist aktuell nicht verfügbar.';
-    el.innerHTML = `<div class="release-preview-empty">${escapeHtml(msg)}</div>`;
-    return;
-  }
-  const q = _tmdbSearchQuery.trim().toLowerCase();
-  const matches = tmdbCatalog.items
-    .map(function(record, idx) { return { record, idx }; })
-    .filter(function(entry) { return !q || String(entry.record.title || '').toLowerCase().includes(q); });
-
-  if (!matches.length) {
-    el.innerHTML = `<div class="release-preview-empty">${escapeHtml('Keine Treffer im TMDB-Katalog.')}</div>`;
-    return;
-  }
-  const items = matches.map(function(entry) {
-    const record = entry.record;
-    const cover = safeHttpsUrl(record.cover);
-    const ONGOING_LABEL = { true: 'läuft', false: 'abgeschlossen' };
-    const meta = [
-      record.network ? String(record.network) : null,
-      record.total !== null && record.total !== undefined ? `${record.total} Episoden` : 'Episodenzahl unbekannt',
-      ONGOING_LABEL[record.ongoing] || null,
-    ].filter(Boolean).join(' · ');
-    const genresText = Array.isArray(record.genres) && record.genres.length ? record.genres.join(', ') : '';
-    const streamingText = Array.isArray(record.streamingProviders) && record.streamingProviders.length
-      ? 'Streaming: ' + record.streamingProviders.join(', ') : '';
-    return `<div class="release-match-item">
-      <div class="anilist-hit">
-        ${cover ? `<img class="anilist-hit-cover" src="${escapeHtml(cover)}" alt="" data-remove-on-error>` : ''}
-        <div class="anilist-hit-text">
-          <div class="release-match-title">${escapeHtml(record.title)}</div>
-          <div class="release-match-source">${escapeHtml(meta)}</div>
-          ${genresText ? `<div class="release-match-source">${escapeHtml(genresText)}</div>` : ''}
-          ${streamingText ? `<div class="release-match-source">${escapeHtml(streamingText)}</div>` : ''}
-          ${record.overview ? `<div class="release-preview-small">${escapeHtml(record.overview)}</div>` : ''}
-        </div>
-      </div>
-      <button type="button" class="add-btn" data-action="tmdb-import" data-tmdb-index="${escapeHtml(entry.idx)}">＋ Übernehmen</button>
-    </div>`;
-  }).join('<hr class="release-match-separator">');
-  el.innerHTML = items;
-}
-
-function filterTmdbResults(query) {
-  _tmdbSearchQuery = String(query || '');
-  renderTmdbResults();
-}
-
-function openTmdbSearch() {
-  if (!canEditLocal()) {
-    toast('🔒 Öffentliche Ansicht – Änderungen sind deaktiviert.');
-    return;
-  }
-  const ov = document.getElementById('tmdb-overlay');
-  if (!ov) return;
-  _tmdbSearchQuery = '';
-  const input = document.getElementById('tmdb-search-input');
-  if (input) input.value = '';
-  renderTmdbResults();
-  // Sichtbarkeit über die Klasse, nicht über style.display (Lehre aus Phase 72).
-  ov.classList.remove('hidden');
-  setTimeout(function() {
-    const i = document.getElementById('tmdb-search-input');
-    if (i) i.focus();
-  }, 50);
-}
-
-function closeTmdbSearch() {
-  const ov = document.getElementById('tmdb-overlay');
-  if (ov) ov.classList.add('hidden');
-}
-
-function overlayClickTmdb(e) {
-  if (e.target === document.getElementById('tmdb-overlay')) closeTmdbSearch();
-}
-
-function findTmdbDuplicate(tmdbId) {
-  if (!Number.isFinite(Number(tmdbId))) return null;
-  return db.m.find(function(m) {
-    return m && m.externalIds && Number(m.externalIds.tmdbId) === Number(tmdbId);
-  }) || null;
-}
-
-// Katalogrecord → Sammlungseintrag. Reine Allowlist, KEIN {...record}-Spread:
-// overview wird bewusst NICHT persistiert (nur im Browse-Overlay gezeigt).
-// opts: { id, now, wishlist }
-function tmdbRecordToEntry(record, opts) {
-  if (!record || typeof record !== 'object') return null;
-  const o = opts || {};
-  const title = typeof record.title === 'string' ? record.title.trim() : '';
-  if (!title) return null;
-  const tmdbId = Number(record.tmdbId);
-  const total = Number.isFinite(Number(record.total)) ? Number(record.total) : null;
-  const ongoing = (record.ongoing === 'true' || record.ongoing === 'false') ? record.ongoing : null;
-  const genres = Array.isArray(record.genres) ? record.genres.filter(function(g) { return typeof g === 'string'; }) : [];
-  const seasons = (record.seasons && typeof record.seasons === 'object' && !Array.isArray(record.seasons))
-    ? Object.assign({}, record.seasons) : {};
-
-  return {
-    id: o.id || null,
-    title,
-    pub: record.network || '',
-    mediaType: 'series',
-    bands: {},                     // Import legt keine Lesestatus an, der Nutzer markiert selbst
-    bandCovers: {},
-    owned: 0,
-    status: o.wishlist ? 'wishlist' : 'owned',
-    current: null,
-    total,
-    ongoing,
-    nextDate: null,
-    cover: safeHttpsUrl(record.cover),
-    notes: '',
-    genres,
-    startedAt: null,
-    finishedAt: null,
-    at: Number.isFinite(Number(o.now)) ? Number(o.now) : Date.now(),
-    seasons,
-    externalIds: { tmdbId: Number.isFinite(tmdbId) ? tmdbId : null },
-  };
-}
-
-// Übernahme: schreibt den Eintrag DIREKT in db.m (analog importAniListMedia,
-// NICHT über doSave() — dieselbe Begründung: resolveProtectedGenres()/
-// resolveProtectedCover() lesen nur aus `existing`, das ein neuer Eintrag nicht hat).
-function importTmdbSeries(index) {
-  if (!canEditLocal()) {
-    toast('🔒 Öffentliche Ansicht – Änderungen sind deaktiviert.');
-    return;
-  }
-  const i = Number(index);
-  const record = (tmdbCatalog && Array.isArray(tmdbCatalog.items) && Number.isInteger(i)) ? tmdbCatalog.items[i] : null;
-  if (!record) { toast('⚠️ Treffer nicht mehr verfügbar — bitte Katalog erneut öffnen'); return; }
-  const dupe = findTmdbDuplicate(record.tmdbId);
-  if (dupe) { toast(`⚠️ „${dupe.title}" ist bereits in der Sammlung`); return; }
-  const entry = tmdbRecordToEntry(record, {
-    id: uid(),
-    now: Date.now(),
-    wishlist: tab === 'wishlist',
-  });
-  if (!entry) { toast('⚠️ Treffer ohne verwertbaren Titel — nicht übernommen'); return; }
-  // Ähnliche Titel nur warnen, nicht blocken: Staffeln/Reboots heißen absichtlich ähnlich.
-  const dupes = findDuplicates(entry.title);
-  if (dupes.length > 0) {
-    const names = dupes.map(function(d) { return `„${d.title}"`; }).join('\n');
-    if (!confirm(`⚠️ Ähnlicher Eintrag vorhanden:\n${names}\n\nTrotzdem hinzufügen?`)) return;
-  }
-  db.m.push(entry);
-  persist();
-  closeTmdbSearch();
-  closeModal();
-  render();
-  toast(`✅ „${entry.title}" als Serie hinzugefügt`);
 }
 
 // ─── State ────────────────────────────────────────────────────────────────
@@ -1004,8 +523,6 @@ let releaseVolumeCounts = null;       // Phase 43: read-only public DE volume co
 let releaseVolumeCountsStatus = 'not-loaded';
 let seriesPublicationStatus = null;   // Phase 57: read-only DE publication status (laufend/abgeschlossen)
 let seriesPublicationStatusState = 'not-loaded';
-let tmdbCatalog = null;          // Phase 75: read-only data/tmdb-series-catalog.json (Realserien-Katalog)
-let tmdbCatalogStatus = 'not-loaded'; // 'not-loaded' | 'loaded' | 'missing' | 'invalid'
 let _currentReleaseMatches = [];        // Zwischenspeicher für aktuelle Vorschau (Phase 15c)
 // Phase 44a-followup: Dashboard-Buttons "Alle Release-Daten prüfen",
 // "Alle Serien-Status prüfen" und "Cache-Coverage prüfen" entfernt.
@@ -1047,47 +564,6 @@ function setView(mode) {
   viewModeUserSet = true;
   syncViewToggleButtons();
   render();
-}
-
-// ─── Phase 74: Modus-Umschalter Manga ↔ Serien & Anime ─────────────────────
-// E4 — setMode() ist der EINZIGE Zustandsschreiber für appMode: validiert, setzt
-// die Variable + localStorage, reconciled den (nun modusabhängigen) Unterfilter
-// und rendert. updateModeSwitch() (weiter unten) spiegelt NUR die UI.
-function setMode(mode) {
-  if (!Object.prototype.hasOwnProperty.call(MODE_MEDIA_TYPES, mode)) return;
-  if (mode === appMode) return;
-  appMode = mode;
-  // Persistenz wie mtCollId: best effort, Fehler dürfen den Umschalter nicht brechen.
-  try { localStorage.setItem('mtMode', appMode); } catch (_) {}
-  // Unterfilter-Zustand VOR dem Rendern konsistent ziehen (idempotent; render()
-  // ruft reconcile ohnehin ganz oben nochmal auf).
-  reconcileMediaFilterState();
-  // Phase 78: aktiven Buy-Tab beim Wechsel in den Serien-Modus umleiten (dort ausgeblendet).
-  if (appMode === 'series' && tab === 'buy') { setTab('reading'); return; }
-  render();
-}
-
-// UI-Spiegel (E4): aktiven Button togglen. Der Umschalter ist IMMER sichtbar
-// (auch in Dashboard/Kalender, die Tabs/Toolbar ausblenden). Schreibt keinen
-// Zustand.
-function updateModeSwitch() {
-  document.querySelectorAll('#mode-switch [data-mode]').forEach(btn => {
-    btn.classList.toggle('active', btn.dataset.mode === appMode);
-    btn.setAttribute('aria-selected', String(btn.dataset.mode === appMode));
-  });
-  // Phase 74: sichtbare Sammlungsstatus-Labels modusabhängig spiegeln — Tab-Pillen
-  // (Emoji + Wort) und Sidebar-Nav (nur Wort, Emoji liegt separat in .nav-ic). Reiner
-  // UI-Spiegel (liest appMode, schreibt nur DOM-Text), kein Zustandsschreiben (E4).
-  document.querySelectorAll('#tabs .tab-lbl[data-status]').forEach(el => {
-    el.textContent = stLabel(el.dataset.status);
-  });
-  document.querySelectorAll('.nav-lbl[data-status]').forEach(el => {
-    el.textContent = stWord(el.dataset.status);
-  });
-  // Phase 78: Buy-Tab existiert im Serien-Modus nicht — reiner UI-Spiegel (kein
-  // Zustandsschreiben), spiegelt bei jedem render() den aktuellen appMode.
-  const buyTab = document.querySelector('#tabs .tab[data-tab="buy"]');
-  if (buyTab) buyTab.classList.toggle('hidden', appMode === 'series');
 }
 
 function onSearch(val) {
@@ -1145,8 +621,7 @@ function compareBuyEntries(a, b, today) {
 
 function toBuyList() {
   const today = new Date(); today.setHours(0,0,0,0);
-  // Phase 74: mode-scoped Quelle — propagiert in Buy-Tab, Badges, Dashboard.
-  return mediaModeItems()
+  return mangaItems()
     .filter(m => {
       const total = Number(m.total);
       const owned = mOwned(m);
@@ -1193,8 +668,7 @@ function bandStatus(m, bandNr) {
 
 function countBandStatuses() {
   const cnt = { owned: 0, reading: 0, completed: 0 };
-  // Phase 74: mode-scoped — Nav-/Tab-Zähler zeigen nur den aktiven Modus.
-  mediaModeItems().forEach(m => {
+  mangaItems().forEach(m => {
     Object.values(m.bands || {}).forEach(st => {
       if (cnt[st] !== undefined) cnt[st]++;
     });
@@ -1269,8 +743,8 @@ function volumeRow(v) {
 // Phase 52: Bändenansicht (☰) für reading/owned/completed — Phase-31-Verhalten.
 // Sichtbarkeit des Umschalters steuert updateViewToggleVisibility() zentral.
 function renderBandStatusList(status, el, hint) {
-  const all = bandEntriesForStatus(status, applyPubFilter(mediaModeItems()));
-  const filtered = sortVolumeEntries(bandEntriesForStatus(status, applySearch(applyPubFilter(mediaModeItems()))));
+  const all = bandEntriesForStatus(status, applyPubFilter(mangaItems()));
+  const filtered = sortVolumeEntries(bandEntriesForStatus(status, applySearch(applyPubFilter(mangaItems()))));
   if (searchQ) hint.textContent = `${filtered.length} von ${all.length} Band${all.length!==1?'e':''}`;
   else {
     const serienCount = new Set(all.map(v => v.id)).size;
@@ -1297,28 +771,20 @@ function renderBandStatusList(status, el, hint) {
 // Extrahiert aus dem früheren completed-Serienpfad, damit alle vier Tabs
 // denselben Code nutzen.
 function renderSeriesGrid(status, el, hint) {
-  // Fix-Durchlauf 2 (F1): Reset-Zustand MUSS vor der Filterkette feststehen, sonst
-  // rechnet applyMediaFilter() unten noch mit dem alten filterMedia.
-  reconcileMediaFilterState();
-  const rawItems = applySort(applyGenreFilter(applyPubFilter(applyMediaFilter(mediaModeItems().filter(m => mSeriesStatus(m) === status)))));
+  const rawItems = applySort(applyGenreFilter(applyPubFilter(mangaItems().filter(m => mSeriesStatus(m) === status))));
   const items = applySearch(rawItems);
 
   if (searchQ) hint.textContent = `${items.length} von ${rawItems.length} Ergebnis${items.length!==1?'se':''}`;
   else hint.textContent = '';
 
-  // Filter-UI (Verlag/Genre/Medientyp) muss in JEDEM Render-Pfad aktualisiert werden,
-  // auch in den beiden Leer-Pfaden unten — sonst bleibt z.B. updateMediaFilter()s
-  // Rücksetzlogik ("letzte Nicht-Manga-Serie gelöscht") unerreichbar, weil genau dieser
-  // Fall meist zu rawItems.length === 0 führt.
+  // Filter-UI (Verlag/Genre) muss in JEDEM Render-Pfad aktualisiert werden,
+  // auch in den beiden Leer-Pfaden unten.
   updatePubFilter();
   updateGenreFilter();
-  updateMediaFilter();
 
   if (!rawItems.length) {
-    // Phase 87: nur der reading-Hinweis folgt appMode (term()); completed/owned/wishlist
-    // bleiben bewusst manga-/kauf-geprägt (eigene Restschuld, s. spec.md Offene Fragen).
     const info = {
-      reading:   ['📖', 'Noch nichts in Bearbeitung', term('emptyReadingHint')],
+      reading:   ['📖', 'Noch nichts in Bearbeitung', 'Füge Mangas hinzu, die du gerade liest.'],
       completed: ['✅', 'Noch nichts abgeschlossen', 'Hier landen Serien, die du vollständig gelesen hast.'],
       owned:     ['📚', 'Noch nichts zum Lesen', 'Sobald du einen Band als „Gekauft" markierst, erscheint er hier.'],
       wishlist:  ['💜', 'Wunschliste ist leer', 'Füge Serien hinzu, die du noch kaufen oder starten möchtest.'],
@@ -1328,7 +794,7 @@ function renderSeriesGrid(status, el, hint) {
       <div class="empty-icon">${ic}</div>
       <h3>${tt}</h3>
       <p>${sub}</p>
-      <button class="add-btn centered-add-btn" data-action="open-add">＋ ${escapeHtml(term('mediaWord'))} hinzufügen</button>
+      <button class="add-btn centered-add-btn" data-action="open-add">＋ Manga hinzufügen</button>
     </div>`;
     return;
   }
@@ -1354,8 +820,8 @@ function wishlistBandEntries(list) {
 }
 
 function renderWishlistVolumes(el, hint) {
-  const all = wishlistBandEntries(applyPubFilter(mediaModeItems()));
-  const filtered = sortVolumeEntries(wishlistBandEntries(applySearch(applyPubFilter(mediaModeItems()))));
+  const all = wishlistBandEntries(applyPubFilter(mangaItems()));
+  const filtered = sortVolumeEntries(wishlistBandEntries(applySearch(applyPubFilter(mangaItems()))));
   if (searchQ) hint.textContent = `${filtered.length} von ${all.length} Band${all.length!==1?'e':''}`;
   else {
     const serienCount = new Set(all.map(v => v.id)).size;
@@ -1736,12 +1202,8 @@ function renderDashboard() {
   const MONATE = ['Jan','Feb','Mär','Apr','Mai','Jun','Jul','Aug','Sep','Okt','Nov','Dez'];
   const el = document.getElementById('content');
   updateGenreFilter();
-  updateMediaFilter();
 
-  // Phase 74 (E1): Das Dashboard rechnet ausschließlich über die Modus-Teilmenge.
-  // Manga-Modus ist damit numerisch identisch zu vor Phase 74; Serien-Modus zeigt
-  // bei leerem Bestand Nullen/Empty-State statt Manga-Phantomzahlen.
-  const items = mediaModeItems();
+  const items = mangaItems();
 
   // Sammlung gesamt
   const totalSeries  = items.length;
@@ -1876,7 +1338,7 @@ function renderDashboard() {
         <div class="stat-big-card"><div class="stat-big-n">${totalVols}</div><div class="stat-big-l">Bände besessen</div></div>
         <div class="stat-big-card"><div class="stat-big-n">${readingSeries}</div><div class="stat-big-l">Aktiv lesend</div></div>
         <div class="stat-big-card"><div class="stat-big-n">${completedVols}</div><div class="stat-big-l">Bände abgeschlossen</div></div>
-        ${appMode === 'series' ? '' : `<div class="stat-big-card"><div class="stat-big-n">${buyCount}</div><div class="stat-big-l">${term('buy')}</div></div>`}
+        <div class="stat-big-card"><div class="stat-big-n">${buyCount}</div><div class="stat-big-l">Zu kaufen</div></div>
         <div class="stat-big-card"><div class="stat-big-n">${totalMissing}</div><div class="stat-big-l">Fehlende Bände</div></div>
         <div class="stat-big-card"><div class="stat-big-n">${completeSeries}</div><div class="stat-big-l">Vollständig gesammelt</div></div>
         <div class="stat-big-card"><div class="stat-big-n">${seriesWithMissing}</div><div class="stat-big-l">Serien mit fehlenden Bänden</div></div>
@@ -1931,7 +1393,7 @@ function renderDashboard() {
       <h3>Bände nach Sammlungsstatus</h3>
       <div class="bar-chart">
         <div class="bar-row">
-          <div class="bar-label">${escapeHtml(term('toRead'))}</div>
+          <div class="bar-label">Zu lesen</div>
           <div class="bar-track"><div class="bar-fill" data-style-width="${Math.round(statusCounts.owned/statusMax*100)}%"></div></div>
           <div class="bar-val">${statusCounts.owned}</div>
         </div>
@@ -1953,7 +1415,7 @@ function renderDashboard() {
       </div>
     </div>
 
-    ${appMode === 'series' ? '' : `<div class="stats-section">
+    <div class="stats-section">
       <h3>Nächste Käufe &amp; Vormerkungen</h3>
       ${buyPreviewItems.length === 0
         ? `<p class="stats-empty-note">Aktuell keine offenen Käufe.</p>`
@@ -1993,7 +1455,7 @@ function renderDashboard() {
             html += `<button type="button" class="stats-buy-all-btn" data-action="set-tab" data-tab="buy">Alle Käufe anzeigen →</button>`;
             return html;
           })()}
-    </div>`}
+    </div>
 
     ${releaseStats ? `<div class="stats-section">
       <h3>Release-Cache</h3>
@@ -2036,7 +1498,7 @@ function renderDashboard() {
     </div>
 
     ${pubEntries.length ? `<div class="stats-section">
-      <h3>${term('publishers')}</h3>
+      <h3>Verlage</h3>
       <div class="bar-chart">
         ${pubEntries.map(([p,n])=>`<div class="bar-row">
           <div class="bar-label">${escapeHtml(p)}</div>
@@ -2062,8 +1524,6 @@ function renderDashboard() {
 
 // ─── Genre / Tags ─────────────────────────────────────────────────────────
 let filterGenres = [];
-// Phase 72: Medientyp-Filter, siehe applyMediaFilter()/updateMediaFilter() weiter unten.
-let filterMedia = '';
 
 function resolveProtectedGenres(existing) {
   return Array.isArray(existing?.genres) ? [...existing.genres] : [];
@@ -2103,7 +1563,7 @@ function renderCoverReadout(m) {
 
 function updateGenreFilter() {
   const wrap = document.getElementById('genre-filter-wrap');
-  const usedGenres = [...new Set(mediaModeItems().flatMap(m => m.genres||[]))].sort();
+  const usedGenres = [...new Set(mangaItems().flatMap(m => m.genres||[]))].sort();
   if (!usedGenres.length || ['buy','kalender','dashboard'].includes(tab)) {
     wrap.style.display = 'none'; return;
   }
@@ -2142,7 +1602,7 @@ function setPubFilter(val) {
 function updatePubFilter() {
   const sel = document.getElementById('pub-filter');
   const cur = sel.value;
-  const pubs = [...new Set(mediaModeItems().map(m => m.pub).filter(Boolean))].sort((a,b) => a.localeCompare(b,'de'));
+  const pubs = [...new Set(mangaItems().map(m => m.pub).filter(Boolean))].sort((a,b) => a.localeCompare(b,'de'));
   sel.innerHTML = '<option value="">Alle Verlage</option>' +
     pubs.map(p => `<option value="${escapeHtml(p)}"${p===cur?' selected':''}>${escapeHtml(p)}</option>`).join('');
 }
@@ -2150,68 +1610,6 @@ function updatePubFilter() {
 function applyPubFilter(list) {
   if (!filterPub) return list;
   return list.filter(m => m.pub === filterPub);
-}
-
-// ─── Medientyp-Filter (Phase 72) ──────────────────────────────────────────
-// Optionen (Manga/Serie/Anime) sind statisch in index.html hinterlegt (#media-filter,
-// #f-mediatype) — analog zu #sort-select, kein dynamisches Befüllen nötig.
-
-function setMediaFilter(val) {
-  filterMedia = val;
-  render();
-}
-
-// Pure Sichtbarkeitsregel (auch aus Tests aufgerufen): der Filter ist nur relevant,
-// solange die Sammlung mehr als einen Medientyp enthält — reine Manga-Sammlungen
-// sehen nie einen leeren/nutzlosen Filter.
-function shouldShowMediaFilter(list) {
-  return new Set((list || []).map(m => m.mediaType || 'manga')).size > 1;
-}
-
-// Zustandsschreibender Teil (Fix-Durchlauf 2, F1): muss VOR der Filterkette in
-// renderSeriesGrid() laufen, sonst wird rawItems dort noch mit dem alten filterMedia
-// berechnet, bevor der Reset greift — eine Render-Runde zu spät (leere Bibliothek ohne
-// sichtbaren Filter, der das erklärt). updateMediaFilter() selbst schreibt keinen
-// Zustand mehr, nur noch reines UI-Spiegeln (Sichtbarkeit/Wert des <select>).
-function reconcileMediaFilterState() {
-  // Phase 74: Der Modus ist die primäre Achse; der Medienfilter ist nur noch ein
-  // Serie/Anime-Unterfilter INNERHALB des Serien-Modus.
-  if (appMode !== 'series') {
-    // Manga-Modus kennt nur einen Typ → der Unterfilter ist nie aktiv.
-    filterMedia = '';
-    return;
-  }
-  // Serien-Modus: Unterfilter nur behalten, wenn sein Wert zum aktiven Modus gehört
-  // UND die Modus-Teilmenge mehr als einen Typ enthält. Sonst zurücksetzen — sonst
-  // zeigt die Bibliothek eine leere Liste, ohne dass ein sichtbarer Filter das erklärt
-  // (Stale-Wert z.B. nach Moduswechsel oder Löschen der letzten Anime-Serie).
-  if (filterMedia
-      && (!MODE_MEDIA_TYPES.series.includes(filterMedia) || !shouldShowMediaFilter(mediaModeItems()))) {
-    filterMedia = '';
-  }
-}
-
-function updateMediaFilter() {
-  const sel = document.getElementById('media-filter');
-  if (!sel) return;
-  // Phase 74: Referenzbasis ist die Modus-Teilmenge. Im Manga-Modus enthält sie nur
-  // einen Typ → shouldShowMediaFilter() false → Filter versteckt. Im Serien-Modus
-  // nur relevant, wenn Serien UND Anime vorhanden sind.
-  if (!shouldShowMediaFilter(mediaModeItems())) {
-    sel.classList.add('hidden');
-    return;
-  }
-  if (['buy','kalender','dashboard'].includes(tab)) {
-    sel.classList.add('hidden');
-    return;
-  }
-  sel.classList.remove('hidden');
-  sel.value = filterMedia;
-}
-
-function applyMediaFilter(list) {
-  if (!filterMedia) return list;
-  return list.filter(m => (m.mediaType || 'manga') === filterMedia);
 }
 
 // ─── Manual Sync ─────────────────────────────────────────────────────────
@@ -2550,7 +1948,7 @@ async function exportObsidian() {
     const serienFolder = mangaFolder.folder('Serien');
     const baendeFolder = mangaFolder.folder('Bände');
 
-    for (const m of db.m) {
+    for (const m of mangaItems()) {
       const sfn = sanitizeFilename(m.title);
       serienFolder.file(sfn + '.md', buildSeriesMd(m));
       for (const [bandNr, bandStatus] of Object.entries(m.bands || {})) {
@@ -2621,42 +2019,25 @@ function shareManga(id, e) {
   }
 }
 
-// Phase 76: Kalender-Sub-Zeile modusabhängig. Manga-Modus bleibt byte-identisch
-// (Nicht-Regressions-Anker). Serien-Modus zeigt die echte Airing-Episode +
-// Countdown statt der band-basierten Nummer. `next` ist die bereits berechnete
-// band-basierte Nummer (auch für den Cover-Fallback verwendet).
+// Kalender-Sub-Zeile: „Band N · Verlag".
 function kalSubLine(m, next) {
-  if (appMode !== 'series') {
-    return `${term('bandWord')} ${next} · ${escapeHtml(m.pub||'Unbekannt')}`;
-  }
-  const airing = m.anilistAiring;
-  // airing.episode kann explizit null sein (Serie pausiert/beendet) — Number(null)
-  // ist 0 und damit faelschlich "finit", darum episode !== null zusaetzlich prüfen.
-  const episode = (airing && airing.episode !== null && Number.isFinite(Number(airing.episode))) ? airing.episode : next;
-  const days = AniListUtils.airingCountdownDays(m.nextDate, Date.now());
-  const countdownLabel = days === 0 ? 'heute' : days === 1 ? 'morgen' : (days !== null && days > 1) ? `in ${days} Tagen` : '';
-  const sub = `${term('bandWord')} ${escapeHtml(String(episode))}`;
-  return countdownLabel ? `${sub} · ${countdownLabel}` : sub;
+  return `Band ${next} · ${escapeHtml(m.pub||'Unbekannt')}`;
 }
 
 // ─── Main Render ─────────────────────────────────────────────────────────
 function render() {
   const today = new Date(); today.setHours(0,0,0,0);
 
-  // Phase 74 (E4): Modus-/Unterfilter-Zustand GANZ OBEN reconcilen — vor jeder
-  // Zählung/Filterkette, damit alle Pfade denselben konsistenten Zustand sehen.
-  reconcileMediaFilterState();
-  // E1: alle Anzeige-/Zählpfade rechnen über die Modus-Teilmenge, nicht über db.m.
-  const modeItems = mediaModeItems();
+  const mangas = mangaItems();
 
   // counts (derived from bands)
   const cnt = { reading:0, completed:0, owned:0, wishlist:0 };
-  modeItems.forEach(m => { const st = mSeriesStatus(m); if (cnt[st] !== undefined) cnt[st]++; });
+  mangas.forEach(m => { const st = mSeriesStatus(m); if (cnt[st] !== undefined) cnt[st]++; });
   const bandCnt = countBandStatuses();
   const buyItems = toBuyList();
-  const wishItems = modeItems.filter(m => mSeriesStatus(m) === 'wishlist');
+  const wishItems = mangas.filter(m => mSeriesStatus(m) === 'wishlist');
   // Kalender: alle Serien mit nextDate die noch kommen oder jetzt erschienen sind
-  const kalItems = modeItems.filter(m => m.nextDate).sort((a,b) => new Date(a.nextDate)-new Date(b.nextDate));
+  const kalItems = mangas.filter(m => m.nextDate).sort((a,b) => new Date(a.nextDate)-new Date(b.nextDate));
   document.getElementById('c-reading').textContent = bandCnt.reading;
   document.getElementById('c-completed').textContent = cnt.completed;
   document.getElementById('c-owned').textContent = bandCnt.owned;
@@ -2665,11 +2046,11 @@ function render() {
   document.getElementById('c-kalender').textContent = kalItems.length;
   // Sidebar-Navigation (Redesign): Gesamt-/Schnellzugriff-Zähler
   const _setText = (id, val) => { const e = document.getElementById(id); if (e) e.textContent = val; };
-  _setText('nav-c-library', modeItems.length);
+  _setText('nav-c-library', mangas.length);
   _setText('nav-c-reading', bandCnt.reading);
   _setText('nav-c-owned', bandCnt.owned);
   _setText('nav-c-wishlist', wishItems.length);
-  _setText('side-vol-total', `${modeItems.reduce((s, m) => s + mOwned(m), 0)} ${term('volumeUnit')}`);
+  _setText('side-vol-total', `${mangas.reduce((s, m) => s + mOwned(m), 0)} Bände`);
 
   // search hint
   const hint = document.getElementById('search-hint');
@@ -2680,8 +2061,6 @@ function render() {
   updateViewToggleVisibility();
   // Phase 60: Umschalter-Buttons mit dem effektiven viewMode synchronisieren.
   syncViewToggleButtons();
-  // Phase 74: Modus-Umschalter-Buttons spiegeln (aktiver Modus). Reiner UI-Spiegel.
-  updateModeSwitch();
 
   if (tab === 'dashboard') { renderDashboard(); return; }
 
@@ -2749,11 +2128,11 @@ function render() {
     const upcoming = filtered.filter(m => m.nextDate && new Date(m.nextDate+'T00:00:00') > today);
     let html = '';
     if (avail.length) {
-      html += `<div class="section-head">🟢 Jetzt erhältlich – ${avail.length} ${term('bandWord')}${avail.length>1?term('bandSuffix'):''}</div>`;
+      html += `<div class="section-head">🟢 Jetzt erhältlich – ${avail.length} Band${avail.length>1?'e':''}</div>`;
       html += `<div class="buy-list">${avail.map(m=>buyCard(m,true)).join('')}</div>`;
     }
     if (upcoming.length) {
-      html += `<div class="section-head">📅 Vorgemerkt – ${upcoming.length} ${term('bandWord')}${upcoming.length>1?term('bandSuffix'):''}</div>`;
+      html += `<div class="section-head">📅 Vorgemerkt – ${upcoming.length} Band${upcoming.length>1?'e':''}</div>`;
       html += `<div class="buy-list">${upcoming.map(m=>buyCard(m,false)).join('')}</div>`;
     }
     el.innerHTML = html;
@@ -2783,9 +2162,6 @@ const LIBRARY_TABS = ['reading', 'completed', 'owned', 'wishlist', 'buy'];
 // Leseseite ist der `!inLibrary`-Zweig). owned/buy-Getter waren toter Code.
 const TAB_TITLES = { kalender: 'Kalender', dashboard: 'Dashboard' };
 function setTab(t) {
-  // Phase 78: Buy-Tab existiert im Serien-Modus nicht (Nutzer-Entscheidung) —
-  // jede Navigation dorthin (Dashboard-Button, Delegation, Restore) auf reading umleiten.
-  if (t === 'buy' && appMode === 'series') t = 'reading';
   tab = t;
   // Phase 60: Standard-viewMode für den neuen Tab anwenden (sofern nicht manuell gesetzt).
   applyDefaultViewMode();
@@ -2900,34 +2276,13 @@ function renderOngoingReadout(m) {
   el.innerHTML = html;
 }
 
-// Phase 87 — reiner DOM-Spiegel (schreibt KEINEN App-Zustand, Analogie zu
-// updateModeSwitch()): koppelt die #f-mediatype-Optionen an MODE_MEDIA_TYPES[appMode].
-// Nicht erlaubte Optionen werden hidden + disabled (beides, weil `hidden` auf
-// <option> browserabhängig ist — disabled garantiert die Nicht-Wählbarkeit).
-// selectedType wird beibehalten, wenn gültig (fail-open für openEdit() bei
-// Fremddaten, deren mediaType nicht zum aktuellen Modus passt), sonst Default
-// = erster erlaubter Typ des aktuellen Modus.
-function syncMediaTypeOptions(selectedType) {
-  const select = document.getElementById('f-mediatype');
-  if (!select) return;
-  const allowed = MODE_MEDIA_TYPES[appMode] || MODE_MEDIA_TYPES.manga;
-  const normalized = MEDIA_TYPES.includes(selectedType) ? selectedType : allowed[0];
-  Array.from(select.options).forEach(opt => {
-    const ok = allowed.includes(opt.value) || opt.value === normalized;
-    opt.hidden = !ok;
-    opt.disabled = !ok;
-  });
-  select.value = normalized;
-}
-
 function openAdd() {
   editId = null;
   modalBands = {};
   modalBandCovers = {};
-  document.getElementById('modal-title').textContent = term('mediaWord') + ' hinzufügen';
+  document.getElementById('modal-title').textContent = 'Manga hinzufügen';
   document.getElementById('f-title').value = '';
   document.getElementById('f-publisher').value = '';
-  syncMediaTypeOptions(null);
   document.getElementById('f-total').value = '';
   document.getElementById('f-ongoing').value = 'true';
   document.getElementById('f-nextdate').value = '';
@@ -2944,13 +2299,6 @@ function openAdd() {
   // Phase 15c: Release-Check-Button im Hinzufügen-Dialog ausblenden (nur bei Bearbeitung sinnvoll)
   const _btnRcAdd = document.getElementById('btn-release-check');
   if (_btnRcAdd) _btnRcAdd.style.display = 'none';
-  // Phase 73/87: AniList-Einstieg nur im Hinzufügen-Kontext UND nur im Serien-Modus
-  // (dieselbe Regel wie der TMDB-Button direkt darunter — AniList liefert Anime,
-  // der im Manga-Modus nicht wählbar ist).
-  document.getElementById('btn-anilist-search')?.classList.toggle('hidden', appMode !== 'series');
-  // Phase 75: TMDB-Einstieg nur im Hinzufügen-Kontext UND nur im Serien-Modus
-  // (Realserien sind mediaType 'series', der im Manga-Modus nicht wählbar ist).
-  document.getElementById('btn-tmdb-search')?.classList.toggle('hidden', appMode !== 'series');
   document.getElementById('overlay').style.display = 'flex';
   setTimeout(() => document.getElementById('f-title').focus(), 50);
 }
@@ -2962,13 +2310,9 @@ function openEdit(id, e) {
   editId = id;
   modalBands = { ...(m.bands || {}) };
   modalBandCovers = { ...(m.bandCovers || {}) };
-  document.getElementById('modal-title').textContent = term('mediaWord') + ' bearbeiten';
+  document.getElementById('modal-title').textContent = 'Manga bearbeiten';
   document.getElementById('f-title').value = m.title||'';
   document.getElementById('f-publisher').value = m.pub||'';
-  // Phase 87: fail-open — der Original-mediaType des Eintrags bleibt erhalten und
-  // wählbar, auch wenn er nicht zum aktuellen appMode passt (kein stillschweigendes
-  // Umschreiben beim Speichern, s. spec.md Edge Cases).
-  syncMediaTypeOptions(m.mediaType);
   document.getElementById('f-total').value = (m.total ?? '') === null ? '' : (m.total ?? '');
   document.getElementById('f-ongoing').value = m.ongoing??'true';
   document.getElementById('f-nextdate').value = m.nextDate??'';
@@ -2985,10 +2329,6 @@ function openEdit(id, e) {
   // Phase 15c: Release-Check-Button einblenden und Status aktualisieren
   const _btnRcEdit = document.getElementById('btn-release-check');
   if (_btnRcEdit) { _btnRcEdit.style.display = 'block'; updateReleaseCacheButton(); }
-  // Phase 73: im Bearbeiten-Kontext kein AniList-Einstieg (er würde einen neuen Eintrag anlegen).
-  document.getElementById('btn-anilist-search')?.classList.add('hidden');
-  // Phase 75: im Bearbeiten-Kontext ebenfalls kein TMDB-Einstieg (derselbe Grund).
-  document.getElementById('btn-tmdb-search')?.classList.add('hidden');
   document.getElementById('overlay').style.display = 'flex';
 }
 
@@ -3122,7 +2462,8 @@ function levenshtein(a, b) {
 }
 function findDuplicates(title) {
   const norm = normTitle(title);
-  return db.m.filter(m => {
+  // Nur sichtbare Einträge: ein ausgeblendeter Anime darf nicht vor dem gleichnamigen Manga warnen.
+  return mangaItems().filter(m => {
     const n = normTitle(m.title);
     if (n === norm) return true;
     if (norm.length > 4 && (n.includes(norm) || norm.includes(n))) return true;
@@ -3210,9 +2551,8 @@ function doSave() {
     if ((bandExists || isCoverWithoutBand) && v) bandCovers[k] = v;
   });
 
-  // Phase 72: mediaType — aktives Nutzerfeld, Whitelist-Fallback auf 'manga'
-  const mediaTypeInput = document.getElementById('f-mediatype').value;
-  const mediaType = MEDIA_TYPES.includes(mediaTypeInput) ? mediaTypeInput : 'manga';
+  // Neue Einträge sind immer Manga; ein bereits gespeicherter Medientyp bleibt erhalten.
+  const mediaType = MEDIA_TYPES.includes(existing?.mediaType) ? existing.mediaType : 'manga';
 
   const entry = {
     id: editId || uid(),
@@ -3250,7 +2590,7 @@ function doSave() {
   const wasEditing = !!editId;
   closeModal();
   render();
-  toast(wasEditing ? `✅ ${term('mediaWord')} aktualisiert` : `✅ „${title}" hinzugefügt`);
+  toast(wasEditing ? '✅ Manga aktualisiert' : `✅ „${title}" hinzugefügt`);
 }
 
 function doDelete() {
@@ -4397,33 +3737,6 @@ async function loadSeriesPublicationStatus() {
     seriesPublicationStatus = null;
     seriesPublicationStatusState = 'missing';
     console.warn('[Phase 57] series-publication-status.json nicht als Read-only-Index ladbar:', e.message);
-  }
-}
-
-// Phase 75: read-only TMDB-Serienkatalog (data/tmdb-series-catalog.json).
-// Der Client spricht NIE mit TMDB selbst — nur mit dieser committeten,
-// server-seitig sanitisierten Datei (E2/E3, spec.md Phase 75).
-function validateTmdbCatalogClient(doc) {
-  return !!doc && doc.schemaVersion === 1 && Array.isArray(doc.items)
-    && doc.items.every(item => item && typeof item === 'object'
-      && Number.isInteger(item.tmdbId) && item.tmdbId >= 1
-      && typeof item.title === 'string' && item.title.trim()
-      && item.seasons && typeof item.seasons === 'object' && !Array.isArray(item.seasons));
-}
-
-async function loadTmdbCatalog() {
-  try {
-    const data = await loadJsonReadOnly('./data/tmdb-series-catalog.json');
-    if (!validateTmdbCatalogClient(data)) throw new Error('invalid schema');
-    tmdbCatalog = data;
-    tmdbCatalogStatus = 'loaded';
-    console.info(`[Phase 75] tmdb-series-catalog.json geladen: ${data.items.length} Serie(n), Stand: ${data.generatedAt || 'unbekannt'}`);
-  } catch (e) {
-    tmdbCatalog = null;
-    // "invalid schema" (unser eigener Wurf) und SyntaxError (kaputtes JSON) → 'invalid';
-    // alles andere (Datei/Netz nicht erreichbar, HTTP-Fehler) → 'missing'.
-    tmdbCatalogStatus = (e instanceof SyntaxError || (e && e.message === 'invalid schema')) ? 'invalid' : 'missing';
-    console.warn('[Phase 75] tmdb-series-catalog.json nicht als Read-only-Index ladbar:', e.message);
   }
 }
 
@@ -5626,9 +4939,6 @@ function bindStaticEvents() {
   document.getElementById('pub-filter')?.addEventListener('change', function(event) {
     setPubFilter(event.target.value);
   });
-  document.getElementById('media-filter')?.addEventListener('change', function(event) {
-    setMediaFilter(event.target.value);
-  });
   document.getElementById('sort-select')?.addEventListener('change', function(event) {
     setSort(event.target.value);
   });
@@ -5643,15 +4953,6 @@ function bindStaticEvents() {
   // Modal buttons / overlays
   document.getElementById('overlay')?.addEventListener('click', overlayClick);
   document.getElementById('release-preview-overlay')?.addEventListener('click', overlayClickReleasePreview);
-  document.getElementById('anilist-overlay')?.addEventListener('click', overlayClickAniList);
-  document.getElementById('anilist-search-input')?.addEventListener('keydown', function(event) {
-    if (event.key === 'Enter') runAniListSearch();
-  });
-  // Phase 75: TMDB-Katalog ist bereits geladen (kein Netzzugriff nötig) — Suche filtert live.
-  document.getElementById('tmdb-overlay')?.addEventListener('click', overlayClickTmdb);
-  document.getElementById('tmdb-search-input')?.addEventListener('input', function(event) {
-    filterTmdbResults(event.target.value);
-  });
   document.getElementById('account-overlay')?.addEventListener('click', overlayClickAccount);
   document.getElementById('import-file-input')?.addEventListener('change', function(event) {
     handleImportFile(event.target);
@@ -5719,27 +5020,6 @@ function bindDelegatedEvents() {
       case 'close-release-preview':
         closeReleasePreview();
         break;
-      case 'open-anilist-search':
-        openAniListSearch();
-        break;
-      case 'close-anilist-search':
-        closeAniListSearch();
-        break;
-      case 'run-anilist-search':
-        runAniListSearch();
-        break;
-      case 'anilist-import':
-        importAniListMedia(target.dataset.anilistIndex);
-        break;
-      case 'open-tmdb-search':
-        openTmdbSearch();
-        break;
-      case 'close-tmdb-search':
-        closeTmdbSearch();
-        break;
-      case 'tmdb-import':
-        importTmdbSeries(target.dataset.tmdbIndex);
-        break;
       case 'apply-release-updates':
         applySelectedReleaseUpdates();
         break;
@@ -5766,9 +5046,6 @@ function bindDelegatedEvents() {
         break;
       case 'set-tab':
         setTab(target.dataset.tab);
-        break;
-      case 'set-mode':
-        setMode(target.dataset.mode);
         break;
       case 'open-edit':
         openEdit(target.dataset.mangaId, event);
@@ -5822,14 +5099,6 @@ bindDelegatedEvents();
 // Phase 51 (Etappe 7): strict gate — without a session, do not render cached data.
 const _bootLocked = isLocked();
 if (_bootLocked) { db = { m: [] }; }
-// Phase 74: Anzeige-Modus VOR dem ersten render() aus localStorage lesen und gegen
-// die bekannten Modi validieren (Fallback 'manga'). Strikt vor render(), sonst
-// würde der erste Frame mit dem falschen Modus rechnen (Boot-Edge-Case der Spec).
-(function initAppMode() {
-  let stored = null;
-  try { stored = localStorage.getItem('mtMode'); } catch (_) {}
-  appMode = Object.prototype.hasOwnProperty.call(MODE_MEDIA_TYPES, stored) ? stored : 'manga';
-})();
 // Phase 60: Standard-viewMode für den Start-Tab anwenden (Boot ruft render() direkt,
 // nicht setTab) — der Start-Tab 'reading' startet damit in der Bändenansicht.
 applyDefaultViewMode();
@@ -5845,7 +5114,6 @@ loadReleaseCache().catch(e => console.warn('[Phase 15] Unerwarteter Ladefehler:'
 loadReleaseCoverageKnownData().catch(e => console.warn('[Phase 34] Release-System-Index nicht vollständig ladbar:', e));
 loadReleaseVolumeCounts().catch(e => console.warn('[Phase 43] Release-Volume-Counts nicht ladbar:', e));
 loadSeriesPublicationStatus().catch(e => console.warn('[Phase 57] Series-Publication-Status nicht ladbar:', e));
-loadTmdbCatalog().catch(e => console.warn('[Phase 75] TMDB-Katalog nicht ladbar:', e));
 if (_viewColl) {
   // Öffentliche Ansicht: fremde Sammlung laden (immer read-only)
   loadViewCollection();

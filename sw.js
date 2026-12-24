@@ -6,16 +6,6 @@
 
 'use strict';
 
-// Phase 73: Bump auf v3 ist zwingend — index.html wird cache-first ausgeliefert und
-// trägt jetzt eine erweiterte CSP (connect-src + https://graphql.anilist.co). Ohne Bump
-// laufen Bestandsgeräte weiter mit der alten CSP und der AniList-Call scheitert dort.
-// Phase 75: Bump auf v5 — index.html/app.js ändern sich (TMDB-Overlay/-Button,
-// Katalog-Loader). Der Katalog selbst (data/tmdb-series-catalog.json) wird
-// weiterhin no-store geladen und ist NICHT Teil des Precache.
-// Phase 78: Bump auf v6 — app.js ändert sich (Buy-Tab im Serien-Modus
-// ausgeblendet, Dashboard-Kaufvorschau modusabhängig); index.html unverändert.
-// Phase 76: Bump auf v7 — app.js/anilist-utils.js ändern sich (Airing-
-// Kalender: Episode + Countdown im Serien-Modus); index.html unverändert.
 // Phase 83: Bump auf v8 — vendor/jszip.min.js wurde aus dem gepinnten npm-Paket
 // (jszip 3.10.2) neu erzeugt und index.html trägt einen neuen SRI-Hash. Ohne Bump
 // liefern Bestandsgeräte die alte Vendor-Datei cache-first zum neuen integrity-
@@ -23,7 +13,9 @@
 // Phase 88: Bump auf v9 — index.html (main/Skip-Link/ARIA, apple-touch-icon),
 // styles.css (Touch-Ziele, Kontrast, Fokus) und app.js (Tastaturbedienung) ändern
 // sich; manifest.json trägt neue PNG-Icons.
-const CACHE_VERSION = 'mt-pwa-v10';
+// Bump auf v11 — Bereich „Serien & Anime“ entfernt: index.html (CSP, Markup) und
+// app.js ändern sich, anilist-utils.js entfällt.
+const CACHE_VERSION = 'mt-pwa-v11';
 
 // App-Shell: statische Dateien, die nach dem ersten Online-Besuch offline
 // verfügbar sein sollen. Relative Pfade (./…) damit GitHub-Pages-Sub-Pfad
@@ -37,7 +29,6 @@ const PRECACHE_URLS = [
   './src/utils.js',
   './src/supabase.js',
   './src/release-utils.js',
-  './src/anilist-utils.js',
   './src/auth.js',
   './src/app.js',
   './src/sw-register.js',

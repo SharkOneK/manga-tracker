@@ -141,7 +141,6 @@ function scan() {
     // Kein Netzwerk zu den Backends: der Test beruehrt keine echten Daten.
     await page.route('**/*supabase.co/**', (r) => r.abort());
     await page.route('**/api.manga-passion.de/**', (r) => r.abort());
-    await page.route('**/graphql.anilist.co/**', (r) => r.abort());
     await page.addInitScript((s) => {
       localStorage.setItem('sb-sssxiqtnkctvyghyrqff-auth-token', JSON.stringify({ access_token: 'x', refresh_token: 'y', expires_at: Math.floor(Date.now() / 1000) + 3600 }));
       localStorage.setItem('mtDE', JSON.stringify(s));

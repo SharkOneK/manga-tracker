@@ -4,11 +4,9 @@
 /**
  * Phase 83 auto-merge gate for bot data PRs.
  *
- * Ein Validator, zwei Domains (`series-publication-status`, `tmdb-series-catalog`).
- * Beide Gates sind strukturell identisch (Pfad-Allowlist → Schema-Validator →
- * Privacy-Scan → Diff-Regeln → Default-Deny); nur Dateiliste, Schema-Validator
- * und die Diff-Prädikate unterscheiden sich. Zwei kopierte Skripte würden
- * auseinanderdriften — genau das Muster, aus dem Audit-Befund 6 entstanden ist.
+ * Eine Domain (`series-publication-status`) in einer DOMAINS-Registry. Ablauf:
+ * Pfad-Allowlist → Schema-Validator → Privacy-Scan → Diff-Regeln → Default-Deny.
+ * Weitere Datendomänen ergänzen nur Dateiliste, Schema-Validator und Prädikate.
  *
  * Aufbau, Flags und Exit-Code spiegeln bewusst das Phase-43-Vorbild
  * scripts/validate-release-volume-counts-automerge-gate.js.
@@ -23,13 +21,12 @@ const fs = require('fs');
 const path = require('path');
 const { execFileSync } = require('child_process');
 const { validateSeriesPublicationStatus } = require('./validate-series-publication-status');
-const { validateTmdbSeriesCatalog } = require('./validate-tmdb-series-catalog');
 
 const repoRoot = path.resolve(__dirname, '..');
 
 const BLOCKED_PREFIXES = ['src/', 'scripts/', '.github/', 'supabase/', 'docs/', 'vendor/'];
 
-// Datenartefakte, die keiner der beiden Domains gehören. Jede Domain ergänzt
+// Datenartefakte, die keiner Domain gehören. Jede Domain ergänzt
 // zusätzlich die Artefakte der jeweils anderen Domain (siehe blockedExactFor()).
 const BLOCKED_EXACT_COMMON = new Set([
   'index.html',
@@ -40,13 +37,12 @@ const BLOCKED_EXACT_COMMON = new Set([
   'data/release-sources.json',
   'data/release-volume-counts.json',
   'data/release-volume-counts-report.json',
-  'data/tmdb-watchlist.json',
   'data/series-status-overrides.json',
 ]);
 
 // Rekursiv verbotene Keys (Analogie zu collectPrivateFields in
 // validate-release-cache-automerge-gate.js). Bewusst OHNE die generischen Namen
-// `status`/`notes`: beide sind in diesen zwei Schemas legitime öffentliche Felder.
+// `status`/`notes`: beide sind im Status-Schema legitime öffentliche Felder.
 const FORBIDDEN_KEYS = new Set([
   'owner', 'ownerId', 'owner_token', 'ownerToken', 'userId', 'email', 'password',
   'token', 'secret', 'apiKey', 'api_key', 'accessToken', 'refreshToken',
@@ -59,11 +55,6 @@ const ISO_RE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}/;
 const STATUS_UPDATABLE_FIELDS = new Set([
   'ongoing', 'sourceStatus', 'editionId', 'source', 'sourceUrl', 'reason', 'checkedAt',
 ]);
-const TMDB_UPDATABLE_FIELDS = new Set([
-  'total', 'seasonCount', 'ongoing', 'seasons', 'genres', 'overview', 'cover',
-  'network', 'streamingProviders',
-]);
-
 function normalizePath(file) {
   return String(file || '').replace(/\\/g, '/').replace(/^\.\//, '').trim();
 }
@@ -115,15 +106,6 @@ function mapItems(doc, itemKey) {
 function changedFieldNames(beforeItem, afterItem) {
   const keys = new Set([...Object.keys(beforeItem || {}), ...Object.keys(afterItem || {})]);
   return [...keys].filter(key => JSON.stringify((beforeItem || {})[key]) !== JSON.stringify((afterItem || {})[key]));
-}
-
-// Monotonie-Regel wie bei den Volume-Counts (.github/workflows/update-release-cache.yml:64-69):
-// null → Zahl ist erlaubt, Zahl → null oder sinkende Zahl nicht.
-function isMonotoneNumber(beforeValue, afterValue) {
-  if (beforeValue === null || beforeValue === undefined) return true;
-  if (afterValue === null || afterValue === undefined) return false;
-  if (typeof beforeValue !== 'number' || typeof afterValue !== 'number') return false;
-  return afterValue >= beforeValue;
 }
 
 const DOMAINS = {
@@ -191,38 +173,6 @@ const DOMAINS = {
     },
   },
 
-  'tmdb-series-catalog': {
-    label: 'TMDB Series Catalog',
-    allowClass: 'tmdb-series-catalog-only',
-    dataFile: 'data/tmdb-series-catalog.json',
-    allowlist: new Set(['data/tmdb-series-catalog.json']),
-    allowedTopLevelKeys: new Set(['schemaVersion', 'generatedAt', 'source', 'items']),
-    companions: [],
-    validateSchema: doc => validateTmdbSeriesCatalog(doc),
-    itemKey: item => String(item && item.tmdbId),
-    // data/tmdb-watchlist.json ist NICHT Teil der Allowlist; sie wird vom PR-Head
-    // gelesen und ist dort identisch zur Basis (der Bot darf sie nicht ändern).
-    loadExtraDocs: () => ({ watchlistDoc: readJson('data/tmdb-watchlist.json') }),
-    checkAddition(item, { watchlistDoc }) {
-      if (!isPlainObject(item)) return 'addition is not an object';
-      const enabledIds = new Set(itemsOf(watchlistDoc)
-        .filter(entry => entry && entry.enabled !== false)
-        .map(entry => String(entry.tmdbId)));
-      if (!enabledIds.has(String(item.tmdbId))) {
-        return `new tmdbId ${item.tmdbId} has no enabled entry in data/tmdb-watchlist.json`;
-      }
-      return null;
-    },
-    checkUpdate(beforeItem, afterItem) {
-      if (beforeItem.title !== afterItem.title) return 'title changed (possible mismatched TMDB series)';
-      const illegal = changedFieldNames(beforeItem, afterItem).filter(field => !TMDB_UPDATABLE_FIELDS.has(field));
-      if (illegal.length) return `update changes fields that are not auto-mergeable: ${illegal.join(', ')}`;
-      if (!isMonotoneNumber(beforeItem.seasonCount, afterItem.seasonCount)) return 'seasonCount must not decrease';
-      if (!isMonotoneNumber(beforeItem.total, afterItem.total)) return 'total must not decrease';
-      return null;
-    },
-    checkDomain() { return null; },
-  },
 };
 
 function blockedExactFor(domainName) {
@@ -244,7 +194,6 @@ function evaluateBotDataAutoMergeGate({
   beforeDoc,
   afterDoc,
   reportDoc = null,
-  watchlistDoc = null,
 }) {
   const normalizedChangedFiles = [...new Set((changedFiles || []).map(normalizePath).filter(Boolean))].sort();
   const base = { domain: domainName || null, changedFiles: normalizedChangedFiles };
@@ -337,15 +286,15 @@ function evaluateBotDataAutoMergeGate({
   }
 
   for (const addition of additions) {
-    const error = domain.checkAddition(addition.item, { watchlistDoc, reportDoc });
+    const error = domain.checkAddition(addition.item, { reportDoc });
     if (error) return deny(`Blocked because addition ${addition.key} is not auto-mergeable: ${error}.`, withCounts);
   }
   for (const update of updates) {
-    const error = domain.checkUpdate(update.beforeItem, update.item, { watchlistDoc, reportDoc });
+    const error = domain.checkUpdate(update.beforeItem, update.item, { reportDoc });
     if (error) return deny(`Blocked because update ${update.key} is not auto-mergeable: ${error}.`, withCounts);
   }
 
-  const domainError = domain.checkDomain({ reportDoc, watchlistDoc, diff, afterDoc, beforeDoc });
+  const domainError = domain.checkDomain({ reportDoc, diff, afterDoc, beforeDoc });
   if (domainError) return deny(`Blocked because ${domainError}.`, withCounts);
 
   return {

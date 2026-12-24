@@ -375,7 +375,6 @@ if (fs.existsSync(appJsPath)) {
     ['mergePreservedFields', 'mergePreservedFields'],
     ['safeHttpsUrl',         'safeHttpsUrl'],
     ['isUuid',               'isUuid'],
-    ['applyMediaFilter',     'applyMediaFilter'],
   ];
 
   checks.forEach(function(pair) {
@@ -635,62 +634,16 @@ if (!html.includes('src/sw-register.js')) {
   pass('index.html: ./src/sw-register.js korrekt referenziert');
 }
 
-// ── Phase 73: AniList-Provider (Struktur-Guards) ──────────────────────────
-console.log('\nPruefe: Phase 73 — AniList-Provider (Modul, CSP, Precache)\n');
+// ── Bereich „Serien & Anime“ entfernt ─────────────────────────────────────
+console.log('\nPruefe: Bereich "Serien & Anime" bleibt entfernt\n');
 
-var anilistUtilsPath = path.join(repoRoot, 'src', 'anilist-utils.js');
-if (!fs.existsSync(anilistUtilsPath)) {
-  fail('src/anilist-utils.js nicht gefunden');
-} else {
-  pass('src/anilist-utils.js vorhanden');
-}
-
-if (!html.includes('./src/anilist-utils.js')) {
-  fail('index.html: <script src="./src/anilist-utils.js"> fehlt');
-} else if (html.indexOf('./src/anilist-utils.js') > html.indexOf('./src/app.js')) {
-  fail('index.html: anilist-utils.js muss VOR app.js geladen werden');
-} else {
-  pass('index.html: anilist-utils.js vor app.js eingebunden');
-}
-
-// CSP: genau ein zusaetzlicher Host, kein Wildcard (Check 16 in security-audit-static.js
-// prueft die Wildcard-Freiheit; hier geht es um die Praesenz des AniList-Hosts).
-var cspMatch = html.match(/connect-src ([^;]*);/);
-if (!cspMatch) {
-  fail('index.html: connect-src-Direktive nicht gefunden');
-} else if (!cspMatch[1].trim().split(/\s+/).some(function (src) { return src === 'https://graphql.anilist.co'; })) {
-  // Exakte Gleichheit je Source-Token statt Substring-Suche: eine connect-src-Direktive
-  // ist eine whitespace-getrennte Source-Liste. Ein indexOf()/includes() mit dem URL-Literal
-  // wuerde auch einen Host wie https://graphql.anilist.co.evil.example als Treffer werten
-  // (CodeQL js/incomplete-url-substring-sanitization) — deshalb === je Token.
-  fail('index.html: connect-src erlaubt https://graphql.anilist.co nicht — AniList-Suche waere blockiert');
-} else {
-  pass('index.html: connect-src erlaubt https://graphql.anilist.co');
-}
-
-var swJs73 = fs.readFileSync(path.join(repoRoot, 'sw.js'), 'utf-8');
-if (swJs73.indexOf("'./src/anilist-utils.js'") === -1) {
-  fail('sw.js: ./src/anilist-utils.js fehlt in PRECACHE_URLS');
-} else {
-  pass('sw.js: ./src/anilist-utils.js in PRECACHE_URLS');
-}
-
-// Der Bump ist zwingend: index.html wird cache-first ausgeliefert und traegt die
-// neue CSP — ohne Bump laufen Bestandsgeraete mit der alten CSP weiter.
-var cacheVersionMatch = swJs73.match(/const CACHE_VERSION = '(mt-pwa-v(\d+))'/);
-if (!cacheVersionMatch) {
-  fail('sw.js: CACHE_VERSION-Konstante nicht gefunden (Format mt-pwa-vN erwartet)');
-} else if (Number(cacheVersionMatch[2]) < 3) {
-  fail('sw.js: CACHE_VERSION wurde fuer Phase 73 nicht gebumpt (steht auf ' + cacheVersionMatch[1] + ', erwartet mindestens mt-pwa-v3)');
-} else {
-  pass('sw.js: CACHE_VERSION gebumpt (' + cacheVersionMatch[1] + ')');
-}
-
-if (!html.includes('id="anilist-overlay"') || !html.includes('data-action="open-anilist-search"')) {
-  fail('index.html: AniList-Such-Overlay oder Einstiegsbutton fehlt');
-} else {
-  pass('index.html: AniList-Such-Overlay und Einstiegsbutton vorhanden');
-}
+['mode-switch', 'media-filter', 'f-mediatype', 'anilist', 'tmdb'].forEach(function (token) {
+  if (html.toLowerCase().includes(token)) {
+    fail('index.html: enthält noch "' + token + '"');
+  } else {
+    pass('index.html: enthält kein "' + token + '"');
+  }
+});
 
 // ── Ergebnis ───────────────────────────────────────────────────────────────
 // ── Phase 26: Release-Provider und Dashboard-Aktionszentrale ───────────────
@@ -941,88 +894,12 @@ if (!mediaTypesMatch || !validMediaTypesMatch) {
   pass('src/app.js: MEDIA_TYPES und lokale validMediaTypes-Whitelist in buildPublicCollectionData sind deckungsgleich');
 }
 
-// ── Phase 74 (fail-closed): jeder MEDIA_TYPES-Eintrag genau EINEM Modus zugeordnet ──
-// Analog zum Phase-72-F4-Guard: verhindert, dass ein künftiger Medientyp durch die
-// Modus-Trennung unerreichbar wird (weder Manga- noch Serien-Modus zeigt ihn). Meldet
-// „nicht gefunden“ statt still durchzuwinken.
-console.log('\nPruefe: Phase 74 — Modus/Medientyp-Zuordnung (MODE_MEDIA_TYPES deckt MEDIA_TYPES)\n');
-
-if (fs.existsSync(appJsPath)) {
-  const appJs74 = fs.readFileSync(appJsPath, 'utf-8');
-  const mediaTypes74Match = appJs74.match(/const MEDIA_TYPES = \[([^\]]*)\];/);
-  // Die gesamte (einzeilige) Objekt-Literal-Deklaration einlesen (verschachtelte Arrays).
-  const modeMapLineMatch = appJs74.match(/const MODE_MEDIA_TYPES = (\{.*\});/);
-
-  if (!mediaTypes74Match) {
-    fail('src/app.js: MEDIA_TYPES-Konstante nicht gefunden (Phase 74)');
-  } else if (!modeMapLineMatch) {
-    fail('src/app.js: MODE_MEDIA_TYPES-Konstante nicht gefunden (Phase 74)');
-  } else {
-    const mediaTypes = mediaTypes74Match[1]
-      .split(',').map(s => s.trim().replace(/^['"]|['"]$/g, '')).filter(Boolean);
-    // Alle in MODE_MEDIA_TYPES gelisteten Typen aus dem Objekt-Literal extrahieren.
-    // Modus-Keys (manga:/series:) sind UNQUOTED und werden hier nicht erfasst — nur die
-    // quotierten Array-Werte ('manga','series','anime') zählen als Medientyp-Zuordnung.
-    const mappedTypes = (modeMapLineMatch[1].match(/'([^']+)'|"([^"]+)"/g) || [])
-      .map(s => s.replace(/['"]/g, ''));
-
-    let mapErrors = 0;
-    mediaTypes.forEach(t => {
-      // Jeder Medientyp muss in mindestens einem Modus-Array auftauchen.
-      const occurrences = mappedTypes.filter(v => v === t).length;
-      if (occurrences === 0) {
-        fail('src/app.js: Medientyp "' + t + '" ist KEINEM Modus in MODE_MEDIA_TYPES zugeordnet — er waere in der App unerreichbar');
-        mapErrors++;
-      } else if (occurrences > 1) {
-        fail('src/app.js: Medientyp "' + t + '" ist mehreren Modi zugeordnet (' + occurrences + 'x) — Modus-Zuordnung muss disjunkt sein');
-        mapErrors++;
-      }
-    });
-    if (mapErrors === 0) {
-      pass('src/app.js: MODE_MEDIA_TYPES ordnet alle ' + mediaTypes.length + ' MEDIA_TYPES-Einträge genau einem Modus zu');
-    }
-  }
+// Gespeicherte Alt-Einträge ('series'/'anime') müssen gültige Medientypen bleiben:
+// sonst schriebe die Migration sie still zu Manga um und sie tauchten in der App auf.
+if (!mediaTypesMatch || !["'manga'", "'series'", "'anime'"].every(t => mediaTypesMatch[1].includes(t))) {
+  fail('src/app.js: MEDIA_TYPES muss manga, series und anime enthalten (Schutz gespeicherter Alt-Einträge)');
 } else {
-  fail('src/app.js nicht gefunden (Phase 74)');
-}
-
-// ── Phase 87 (fail-closed): #f-mediatype-Optionen deckungsgleich mit MEDIA_TYPES ──
-// Verhindert, dass ein künftiger MEDIA_TYPES-Eintrag im Formular unerreichbar bleibt
-// (die Optionen selbst werden laufzeitseitig von syncMediaTypeOptions() gefiltert,
-// aber nur wenn sie überhaupt als <option> existieren).
-console.log('\nPruefe: Phase 87 — #f-mediatype-Optionen vs. MEDIA_TYPES\n');
-
-const mediaTypes87Match = appJs26.match(/const MEDIA_TYPES = \[([^\]]*)\];/);
-const mediaTypeSelectMatch = html.match(/<select id="f-mediatype">([\s\S]*?)<\/select>/);
-if (!mediaTypes87Match) {
-  fail('src/app.js: MEDIA_TYPES-Konstante nicht gefunden (Phase 87)');
-} else if (!mediaTypeSelectMatch) {
-  fail('index.html: <select id="f-mediatype"> nicht gefunden (Phase 87)');
-} else {
-  const mediaTypes = mediaTypes87Match[1]
-    .split(',').map(s => s.trim().replace(/^['"]|['"]$/g, '')).filter(Boolean);
-  const optionValues = (mediaTypeSelectMatch[1].match(/<option value="([^"]*)"/g) || [])
-    .map(s => s.replace(/<option value="|"/g, ''));
-
-  const missingInHtml = mediaTypes.filter(t => !optionValues.includes(t));
-  const extraInHtml = optionValues.filter(v => !mediaTypes.includes(v));
-  if (missingInHtml.length) {
-    fail('index.html: #f-mediatype fehlt die Option(en) ' + missingInHtml.join(', ') + ' aus MEDIA_TYPES — waeren im Formular unerreichbar');
-  } else if (extraInHtml.length) {
-    fail('index.html: #f-mediatype hat ueberzaehlige Option(en) ' + extraInHtml.join(', ') + ', die nicht in MEDIA_TYPES stehen');
-  } else {
-    pass('index.html: #f-mediatype-Optionen und src/app.js MEDIA_TYPES sind deckungsgleich (' + mediaTypes.length + ' Typen)');
-  }
-}
-
-// index.html: Modus-Umschalter mit beiden Modi vorhanden, CSP-konform (data-action)
-if (!html.includes('id="mode-switch"')
-    || !html.includes('data-action="set-mode"')
-    || !html.includes('data-mode="manga"')
-    || !html.includes('data-mode="series"')) {
-  fail('index.html: Modus-Umschalter (#mode-switch mit data-action="set-mode" für manga/series) fehlt');
-} else {
-  pass('index.html: Modus-Umschalter (#mode-switch) vorhanden und CSP-konform verdrahtet');
+  pass('src/app.js: MEDIA_TYPES erhält gespeicherte Serien-/Anime-Einträge');
 }
 
 // ── Phase 82 — Guardrails ───────────────────────────────────────────────────
