@@ -5,8 +5,7 @@
  *
  * Rebuilds data/release-cache.json from safe, bounded inputs:
  * - existing valid cache entries
- * - current app seed data in src/app.js where nextDate is explicitly set
- * - optional server-side Manga-Passion checks for those seed candidates
+ * - optional server-side Manga-Passion checks for watchlist candidates
  *
  * No external dependencies. No crawling. No browser app changes.
  */
@@ -18,7 +17,6 @@ const repoRoot = path.resolve(__dirname, '..');
 const cacheFile = path.join(repoRoot, 'data', 'release-cache.json');
 const sourcesFile = path.join(repoRoot, 'data', 'release-sources.json');
 const watchlistFile = path.join(repoRoot, 'data', 'release-watchlist.json');
-const appFile = path.join(repoRoot, 'src', 'app.js');
 const MP_API = 'https://api.manga-passion.de';
 
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
@@ -46,8 +44,6 @@ const DEFAULT_PUBLISHER_ALIASES = new Map([
 const stats = {
   existingInput: 0,
   existingKept: 0,
-  appSeedsFound: 0,
-  appSeedsAddedOrKept: 0,
   mpConfirmed: 0,
   mpUsedInOutput: 0,
   invalidExisting: [],
@@ -158,62 +154,6 @@ function validCacheItem(item) {
   return true;
 }
 
-function parseValue(body, fieldName) {
-  const re = new RegExp(`${fieldName}\\s*:\\s*(?:'((?:\\\\'|[^'])*)'|"((?:\\\\"|[^"])*)"|([^,\\n]+))`);
-  const m = body.match(re);
-  if (!m) return undefined;
-  const raw = m[1] !== undefined ? m[1] : (m[2] !== undefined ? m[2] : m[3]);
-  if (raw === undefined) return undefined;
-  const trimmed = String(raw).trim();
-  if (trimmed === 'null') return null;
-  if (/^-?\d+$/.test(trimmed)) return Number(trimmed);
-  return trimmed.replace(/\\'/g, "'").replace(/\\"/g, '"');
-}
-
-function extractUpsertBlocks(appSource) {
-  const blocks = [];
-  const re = /upsertManga\((['"])(.*?)\1\s*,\s*\{([\s\S]*?)\n\}\);/g;
-  let match;
-  while ((match = re.exec(appSource))) {
-    blocks.push({ key: match[2], body: match[3], line: appSource.slice(0, match.index).split('\n').length });
-  }
-  return blocks;
-}
-
-function datePatternsForSeed(seedDate) {
-  if (!isValidDate(seedDate)) return [];
-  const [yyyy, mm, dd] = seedDate.split('-');
-  return [
-    yyyy + '[-.]' + mm + '[-.]' + dd,
-    dd + '[.]' + mm + '[.]' + yyyy,
-    dd + '[.]' + mm + '[.]' + yyyy.slice(2),
-  ];
-}
-
-function extractVolumeNumber(seed) {
-  const fallback = Number(seed.owned) + 1;
-  const source = [seed.nextDateLine || '', seed.notes || ''].join(' ');
-  const compactSource = source.replace(/\s+/g, ' ');
-
-  // Prefer explicit mentions where the same date and the band number appear close
-  // together. This avoids using owned+1 for double-volume editions or skipped
-  // already-available volumes.
-  for (const datePattern of datePatternsForSeed(seed.nextDate)) {
-    const bandBeforeDate = new RegExp('Band\\s+(\\d{1,3})[^.!?\\n]{0,120}' + datePattern, 'i').exec(compactSource);
-    if (bandBeforeDate) return Number(bandBeforeDate[1]);
-    const dateBeforeBand = new RegExp(datePattern + '[^.!?\\n]{0,120}Band\\s+(\\d{1,3})', 'i').exec(compactSource);
-    if (dateBeforeBand) return Number(dateBeforeBand[1]);
-  }
-
-  // If no exact date string is present, accept conservative future-announcement
-  // phrasing. Keep this intentionally narrow.
-  const announced = /Band\s+(\d{1,3})\s+(?:\(DE\)\s+)?(?:erscheint|angekuendigt|angek?ndigt|angek\.|ca\.|wahrsch\.|im|fuer|f?r|~)/i.exec(compactSource);
-  if (announced) return Number(announced[1]);
-
-  if (Number.isInteger(fallback) && fallback > 0) return fallback;
-  return 1;
-}
-
 function extractWatchlistItems(aliasMap, checkedAt) {
   if (!fs.existsSync(watchlistFile)) return [];
   let watchlist;
@@ -277,75 +217,7 @@ function extractWatchlistItems(aliasMap, checkedAt) {
   return items;
 }
 
-function extractAppSeedItems(aliasMap, checkedAt) {
-  const appSource = fs.readFileSync(appFile, 'utf8');
-  const blocks = extractUpsertBlocks(appSource);
-  const items = [];
-
-  for (const block of blocks) {
-    const nextDate = parseValue(block.body, 'nextDate');
-    if (!nextDate || !isValidDate(nextDate)) continue;
-
-    const title = parseValue(block.body, 'title');
-    const publisher = parseValue(block.body, 'pub');
-    if (!title || !publisher) {
-      stats.uncertain.push(`${block.key}: nextDate vorhanden, aber title/pub fehlt`);
-      continue;
-    }
-
-    const seed = {
-      key: block.key,
-      title,
-      publisher,
-      owned: parseValue(block.body, 'owned'),
-      total: parseValue(block.body, 'total'),
-      ongoing: parseValue(block.body, 'ongoing'),
-      nextDate,
-      notes: parseValue(block.body, 'notes') || null,
-      nextDateLine: (block.body.match(/nextDate\s*:[^\n]*/) || [''])[0],
-      line: block.line,
-    };
-    const volumeNumber = extractVolumeNumber(seed);
-    if (!Number.isInteger(volumeNumber) || volumeNumber < 1) {
-      stats.uncertain.push(`${title}: konnte volumeNumber nicht sicher bestimmen`);
-      continue;
-    }
-
-    items.push({
-      kind: 'app-seed',
-      seed,
-      item: {
-        seriesTitle: title,
-        normalizedSeriesTitle: normalizeTitle(title),
-        publisher,
-        normalizedPublisher: normalizePublisher(publisher, aliasMap),
-        volumeNumber,
-        releaseDate: nextDate,
-        isbn13: null,
-        coverUrl: null,
-        sourceUrl: null,
-        sourceName: 'app-seed',
-        confidence: 'medium',
-        notes: `Aus src/app.js Seed ${JSON.stringify(block.key)} übernommen; nicht extern bestätigt.`,
-        checkedAt,
-      }
-    });
-  }
-
-  stats.appSeedsFound = items.length;
-  return items;
-}
-
-function itemScore(item) {
-  if (item.sourceName === 'Manga Passion' && item.confidence === 'high') return 90;
-  if (item.sourceName === 'Manga Passion' && item.confidence === 'medium') return 70;
-  if (item.confidence === 'high') return 80;
-  if (item.sourceName === 'app-seed') return 40;
-  if (item.confidence === 'medium') return 50;
-  return 10;
-}
-
-function mergeCandidate(map, candidate, origin) {
+function mergeCandidate(map, candidate) {
   const key = cacheKey(candidate);
   const existing = map.get(key);
   if (!existing) {
@@ -354,16 +226,9 @@ function mergeCandidate(map, candidate, origin) {
   }
 
   // Preserve existing curated/manual entries unless a clearly better MP confirmation
-  // replaces only a lower-confidence/app-seed duplicate.
-  const existingIsAppSeed = existing.sourceName === 'app-seed';
+  // replaces a lower-confidence duplicate.
   const candidateIsMpHigh = candidate.sourceName === 'Manga Passion' && candidate.confidence === 'high';
-  if (candidateIsMpHigh && (existingIsAppSeed || existing.confidence !== 'high')) {
-    map.set(key, candidate);
-    return true;
-  }
-
-  if (origin === 'existing') return false;
-  if (itemScore(candidate) > itemScore(existing) && existing.sourceName === 'app-seed') {
+  if (candidateIsMpHigh && existing.confidence !== 'high') {
     map.set(key, candidate);
     return true;
   }
@@ -500,7 +365,7 @@ async function tryMangaPassion(seedCandidate, aliasMap, policy, checkedAt) {
       sourceUrl,
       sourceName: 'Manga Passion',
       confidence,
-      notes: `Serverseitig via Manga-Passion-API bestätigt (Edition ${best.ed.id}, Band ${item.volumeNumber}, Score ${best.score}). Ursprung: app-seed.`,
+      notes: `Serverseitig via Manga-Passion-API bestätigt (Edition ${best.ed.id}, Band ${item.volumeNumber}, Score ${best.score}). Ursprung: watchlist.`,
       checkedAt,
     };
   } catch (error) {
@@ -575,12 +440,7 @@ async function main() {
       sourceUrl: item.sourceUrl || null,
       notes: item.notes ?? null,
     };
-    if (mergeCandidate(map, normalized, 'existing')) stats.existingKept++;
-  }
-
-  const appSeeds = extractAppSeedItems(aliasMap, startedAt);
-  for (const seed of appSeeds) {
-    if (validCacheItem(seed.item) && mergeCandidate(map, seed.item, 'app-seed')) stats.appSeedsAddedOrKept++;
+    if (mergeCandidate(map, normalized)) stats.existingKept++;
   }
 
   // Watchlist-Einträge als Kandidaten einbinden (Phase 19)
@@ -593,15 +453,13 @@ async function main() {
 
   const mpSource = Array.isArray(sources.sources) ? sources.sources.find(s => s.id === 'manga-passion' && s.enabled !== false) : null;
   if (mpSource) {
-    const appSeedsBounded = appSeeds.slice(0, policy.maxItemsPerSource);
-    const watchlistBounded = watchlistSeedsForMp.slice(0, Math.max(0, policy.maxItemsPerSource - appSeedsBounded.length));
-    const bounded = [...appSeedsBounded, ...watchlistBounded];
-    console.log(`Manga Passion: prüfe ${bounded.length} app-seed Kandidat(en), Delay ${policy.minDelayMs}ms, Timeout ${policy.timeoutMs}ms`);
+    const bounded = watchlistSeedsForMp.slice(0, policy.maxItemsPerSource);
+    console.log(`Manga Passion: prüfe ${bounded.length} Watchlist-Kandidat(en), Delay ${policy.minDelayMs}ms, Timeout ${policy.timeoutMs}ms`);
     for (const seed of bounded) {
       const mpItem = await tryMangaPassion(seed, aliasMap, policy, startedAt);
       if (mpItem && validCacheItem(mpItem)) {
         const before = map.get(cacheKey(mpItem));
-        mergeCandidate(map, mpItem, 'manga-passion');
+        mergeCandidate(map, mpItem);
         const after = map.get(cacheKey(mpItem));
         if (after && after.sourceName === 'Manga Passion' && before !== after) stats.mpUsedInOutput++;
       }
@@ -630,8 +488,6 @@ async function main() {
   console.log(hasContentChanges ? '\nRelease-Cache aktualisiert.' : '\nRelease-Cache geprueft.');
   console.log(`  Vorherige Items: ${stats.existingInput}`);
   console.log(`  Vorhandene valide übernommen: ${stats.existingKept}`);
-  console.log(`  App-Seeds mit nextDate gefunden: ${stats.appSeedsFound}`);
-  console.log(`  App-Seeds neu/als Fallback übernommen: ${stats.appSeedsAddedOrKept}`);
   console.log(`  Manga-Passion bestätigt: ${stats.mpConfirmed}`);
   console.log(`  Manga-Passion im Output genutzt: ${stats.mpUsedInOutput}`);
   console.log(`  Neue Items gesamt: ${items.length}`);

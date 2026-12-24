@@ -163,6 +163,24 @@ const PUSH_WAIT = 2100; // Sync-Verzögerung (1500 ms) plus Puffer
     assert.strictEqual(await d.status(), 'Cloud-Sync aktiv');
   });
 
+  await test('Neue Sammlung startet leer und lädt keine Serien hoch', { schemaVersion: 3, m: [] }, { notOwned: true, unknownCollection: true }, async (d, cloud) => {
+    assert.deepStrictEqual(await d.titles(), []);
+    await d.page.evaluate(() => { ['reading', 'completed', 'owned', 'wishlist', 'buy', 'kalender', 'dashboard'].forEach(setTab); });
+    await d.page.evaluate(() => startOwnCollection());
+    await d.page.waitForTimeout(500);
+    await d.add('Meine erste Serie');
+    await d.page.waitForTimeout(PUSH_WAIT);
+    assert.deepStrictEqual(cloud.titles(), ['Meine erste Serie']);
+    await d.page.reload();
+    await d.page.waitForTimeout(500);
+    assert.deepStrictEqual(await d.titles(), ['Meine erste Serie']);
+  });
+
+  await test('Lokale Sammlung ohne Konto bleibt beim Start unverändert', { schemaVersion: 3, m: [] }, { notOwned: true, unknownCollection: true, local: sample() }, async (d) => {
+    const stored = await d.page.evaluate(() => localStorage.getItem('mtDE'));
+    assert.deepStrictEqual(JSON.parse(stored), sample());
+  });
+
   await test('Fehler 1: Neuladen direkt nach einer Änderung verliert sie nicht', sample(), {}, async (d, cloud) => {
     await d.setBand('a', 'completed');
     await d.page.reload();

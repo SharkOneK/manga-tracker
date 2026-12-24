@@ -2,8 +2,7 @@
 
 > **Phase 38 – Hinweis zum Serienstatus:** Das Feld `ongoing` einer Serie beschreibt
 > seit Phase 38 ausschließlich den Stand der **deutschsprachigen** Veröffentlichung,
-> nicht den japanischen/originalen Status. Details siehe
-> [`german-publication-status-audit.md`](./german-publication-status-audit.md).
+> nicht den japanischen/originalen Status.
 
 ## Überblick
 
@@ -13,7 +12,7 @@ Der Release-Cache (`data/release-cache.json`) enthält vorberechnete Release-Inf
 
 ### Problem
 
-Einzelne Bände einer Sammlung können im Release-Cache fehlen, wenn sie nicht durch App-Seeds oder Watchlist-Einträge abgedeckt sind. Bisher mussten fehlende Bände manuell als Einzel-Hotfixes ergänzt werden.
+Einzelne Bände einer Sammlung können im Release-Cache fehlen, wenn sie nicht durch Watchlist-Einträge abgedeckt sind. Bisher mussten fehlende Bände manuell als Einzel-Hotfixes ergänzt werden.
 
 ### Lösung
 

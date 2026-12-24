@@ -5,7 +5,7 @@
  * run-release-cache-pipeline.js - Phase 25
  *
  * Fully automated, conservative release-cache pipeline:
- * - reads watchlist, source-review queue, app seeds, and current public cache
+ * - reads watchlist, source-review queue, and current public cache
  * - checks enabled release providers (currently Manga Passion)
  * - writes only high-confidence candidates to data/release-cache.json
  * - routes medium/low/blocked candidates to data/release-source-review-queue.json
@@ -21,7 +21,6 @@ const {
   buildPublisherAliasMap,
   evaluateReleaseCandidate,
   isRealReleaseDate,
-  isValidDate,
   normalizePublisher,
   normalizeTitle,
 } = require('./release-confidence');
@@ -32,7 +31,6 @@ const {
 
 const repoRoot = path.resolve(__dirname, '..');
 const dataDir = path.join(repoRoot, 'data');
-const appFile = path.join(repoRoot, 'src', 'app.js');
 const cacheFile = path.join(dataDir, 'release-cache.json');
 const sourcesFile = path.join(dataDir, 'release-sources.json');
 const watchlistFile = path.join(dataDir, 'release-watchlist.json');
@@ -177,68 +175,6 @@ function flattenWatchlist(watchlist) {
   return out;
 }
 
-function parseValue(body, fieldName) {
-  const re = new RegExp(`${fieldName}\\s*:\\s*(?:'((?:\\\\'|[^'])*)'|"((?:\\\\"|[^"])*)"|([^,\\n]+))`);
-  const match = body.match(re);
-  if (!match) return undefined;
-  const raw = match[1] !== undefined ? match[1] : (match[2] !== undefined ? match[2] : match[3]);
-  const trimmed = String(raw).trim();
-  if (trimmed === 'null') return null;
-  if (/^-?\d+$/.test(trimmed)) return Number(trimmed);
-  return trimmed.replace(/\\'/g, "'").replace(/\\"/g, '"');
-}
-
-function extractUpsertBlocks(appSource) {
-  const blocks = [];
-  const re = /upsertManga\((['"])(.*?)\1\s*,\s*\{([\s\S]*?)\n\}\);/g;
-  let match;
-  while ((match = re.exec(appSource))) {
-    blocks.push({ key: match[2], body: match[3], line: appSource.slice(0, match.index).split('\n').length });
-  }
-  return blocks;
-}
-
-function extractAppSeedVolume(seed) {
-  const fallback = Number(seed.owned) + 1;
-  const source = [seed.nextDateLine || '', seed.notes || ''].join(' ').replace(/\s+/g, ' ');
-  const announced = /Band\s+(\d{1,3})/i.exec(source);
-  if (announced) return Number(announced[1]);
-  if (Number.isInteger(fallback) && fallback > 0) return fallback;
-  return null;
-}
-
-function loadAppSeedCandidates() {
-  if (!fs.existsSync(appFile)) return [];
-  const appSource = fs.readFileSync(appFile, 'utf8');
-  const candidates = [];
-
-  for (const block of extractUpsertBlocks(appSource)) {
-    const nextDate = parseValue(block.body, 'nextDate');
-    if (!nextDate || !isValidDate(nextDate)) continue;
-    const seriesTitle = parseValue(block.body, 'title');
-    const publisher = parseValue(block.body, 'pub');
-    if (!seriesTitle || !publisher) continue;
-    const seed = {
-      owned: parseValue(block.body, 'owned'),
-      nextDate,
-      notes: parseValue(block.body, 'notes') || '',
-      nextDateLine: (block.body.match(/nextDate\s*:[^\n]*/) || [''])[0],
-    };
-    const volumeNumber = extractAppSeedVolume(seed);
-    if (!Number.isInteger(volumeNumber) || volumeNumber < 1) continue;
-    candidates.push({
-      origin: 'app-seed',
-      seriesTitle,
-      publisher,
-      volumeNumber,
-      seedReleaseDate: nextDate,
-      notes: `src/app.js Seed ${JSON.stringify(block.key)}`,
-      priority: 'niedrig',
-    });
-  }
-  return candidates;
-}
-
 // Phase 48: Backfill candidates for legacy Manga-Passion cache entries that were
 // written with the generic www.manga-passion.de source URL and remained at
 // medium/low confidence. They typically carry an "Edition <id>" reference in
@@ -339,7 +275,7 @@ function loadVolumeCountsCandidates(countsDoc) {
 }
 
 function dedupeCandidates(candidates, aliasMap) {
-  const priority = new Map([['review-queue', 0], ['watchlist', 1], ['cache-backfill', 2], ['app-seed', 3], ['volume-counts', 4]]);
+  const priority = new Map([['review-queue', 0], ['watchlist', 1], ['cache-backfill', 2], ['volume-counts', 3]]);
   const byKey = new Map();
   for (const candidate of candidates) {
     if (!candidate.seriesTitle || !candidate.publisher || !Number.isInteger(candidate.volumeNumber)) continue;
@@ -544,7 +480,6 @@ async function main() {
     ...loadReviewQueueCandidates(existingQueue),
     ...flattenWatchlist(watchlist),
     ...loadLegacyMpBackfillCandidates(cacheItems),
-    ...loadAppSeedCandidates(),
     ...loadVolumeCountsCandidates(volumeCounts),
   ], aliasMap);
 
@@ -680,7 +615,6 @@ async function main() {
       cacheItems: cacheItems.length,
       watchlistCandidates: flattenWatchlist(watchlist).length,
       reviewQueueCandidates: loadReviewQueueCandidates(existingQueue).length,
-      appSeedCandidates: loadAppSeedCandidates().length,
       volumeCountsCandidates: loadVolumeCountsCandidates(volumeCounts).length,
     },
     policy: {

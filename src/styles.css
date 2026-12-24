@@ -1332,6 +1332,8 @@ body.dark .view-btn.active { background: var(--surface-3); }
 @media (pointer: coarse) {
   .genre-chip, .genre-filter-chip { min-height: 44px; min-width: 44px; justify-content: center; display: inline-flex; align-items: center; }
   .close-btn { min-width: 44px; min-height: 44px; }
+  .band-status-btn, .band-cover-btn, .band-remove-btn { min-width: 44px; min-height: 44px; }
+  .band-mgr-list { max-height: 250px; }
 }
 
 /* Schmale Handys: Suche in eigene Zeile, statt auf ~54 px zu schrumpfen */

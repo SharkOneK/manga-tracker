@@ -243,10 +243,8 @@ const SESSION_KEY = 'sb-sssxiqtnkctvyghyrqff-auth-token';
 
       await page.addInitScript((session) => {
         localStorage.setItem('sb-sssxiqtnkctvyghyrqff-auth-token', session);
-        // Bewusst KEIN mtDE gesetzt: die App seedet beim allerersten Boot ihre eingebaute
-        // Startsammlung (upsertManga()-Aufrufe in src/app.js) — das ist bestehendes,
-        // von Phase 72 unabhaengiges Verhalten. Wir vergleichen daher nicht gegen "leer",
-        // sondern gegen einen Snapshot der IDs VOR dem fehlschlagenden Import.
+        // Bewusst KEIN mtDE gesetzt: verglichen wird gegen einen Snapshot der IDs
+        // VOR dem fehlschlagenden Import.
       }, freshSession());
 
       await page.goto(base, { waitUntil: 'load' });
@@ -539,8 +537,7 @@ const SESSION_KEY = 'sb-sssxiqtnkctvyghyrqff-auth-token';
       });
 
       // Alle Bände "completed" und Serie im wishlist-Status ausser einer -> "completed"-Tab
-      // enthaelt garantiert nichts aus unserer eigenen Testdaten-Menge (Seeds koennten dort
-      // theoretisch landen, das ist unabhaengig vom hier getesteten Pfad).
+      // enthaelt garantiert nichts aus unserer eigenen Testdaten-Menge.
       const seedDb = {
         schemaVersion: 3,
         m: [

@@ -70,7 +70,6 @@ function freshSession() {
   });
 }
 
-// Titel mit "Zqx"-Praefix, damit sie mit keinem HTML-Seed-Key kollidieren.
 const HIDDEN = [
   { id: 'zs1', title: 'Zqx Serie Eins', pub: 'Netflix', mediaType: 'series', genres: ['ZqxSerienGenre'], bands: { 1: 'owned' }, status: 'owned', total: 8, nextDate: '2099-10-01', seasons: { 1: 8 }, externalIds: { tmdbId: 1399 } },
   { id: 'za1', title: 'Zqx Anime Eins', pub: 'ZqxStudio', mediaType: 'anime', genres: ['ZqxAnimeGenre'], bands: { 1: 'owned' }, status: 'owned', total: 12, nextDate: '2099-11-01', externalIds: { anilistId: 7 }, anilistAiring: { episode: 5, airingAt: 1770000000 } },
