@@ -16,7 +16,6 @@ Die Pipeline liest:
 - `data/release-source-review-queue.json`
 - `data/release-cache.json`
 - `data/release-sources.json`
-- bestehende App-Seeds aus `src/app.js`, wenn dort explizite `nextDate`-Werte stehen
 
 Danach prüft sie Kandidaten gegen aktivierte Release-Provider. Aktuell ist Manga Passion als erster Provider implementiert (`scripts/release-providers/manga-passion-provider.js`). Es wird nicht gecrawlt und es werden keine geratenen Daten erzeugt.
 
@@ -120,7 +119,6 @@ Die Auto-Merge-Gates der übrigen Bot-Workflows sind in [`docs/bot-pr-automerge.
 `data/release-cache.json` ist eine öffentliche, von der App gelesene Datei. Ein falsches Release-Datum würde Nutzern aktiv falsche Kauf-/Release-Informationen anzeigen. Deshalb gilt:
 
 - Kein Platzhalterdatum wird übernommen.
-- Keine nicht bestätigte App-Seed-Information wird übernommen.
 - Keine Quelle außerhalb der erlaubten Projektquellen wird übernommen.
 - Jeder Konflikt landet in der Review-Queue statt im Cache.
 
