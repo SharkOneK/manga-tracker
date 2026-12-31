@@ -1,18 +1,25 @@
 {
   "schemaVersion": 1,
-  "generatedAt": "2026-12-08T15:52:16.858Z",
+  "generatedAt": "2026-12-31T12:40:49.227Z",
   "source": "run-series-publication-status.js",
   "networkMode": "enabled",
   "summary": {
-    "seriesWithStatus": 51,
-    "ongoing": 36,
+    "seriesWithStatus": 52,
+    "ongoing": 37,
     "finished": 15,
-    "checkedEditions": 50,
-    "appliedChanges": 2,
+    "checkedEditions": 51,
+    "appliedChanges": 3,
     "overridesApplied": 1,
     "blockedOrUnmapped": 3
   },
   "changes": [
+    {
+      "seriesTitle": "Neck mich nicht, Nagatoro-san",
+      "publisher": "dani books",
+      "oldOngoing": null,
+      "newOngoing": "true",
+      "editionId": 1750
+    },
     {
       "seriesTitle": "Real Account",
       "publisher": "TOKYOPOP",
@@ -250,6 +257,12 @@
       "seriesTitle": "My Tiny Senpai",
       "publisher": "Dokico",
       "editionId": 3116,
+      "sourceStatus": 1
+    },
+    {
+      "seriesTitle": "Neck mich nicht, Nagatoro-san",
+      "publisher": "dani books",
+      "editionId": 1750,
       "sourceStatus": 1
     },
     {
