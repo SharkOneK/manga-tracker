@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "generatedAt": "2026-12-18T10:34:50.924Z",
+  "generatedAt": "2026-12-31T12:21:16.291Z",
   "items": [
     {
       "seriesTitle": "Adou",
@@ -318,6 +318,15 @@
       "checkedAt": "2026-08-16T15:26:16.100Z"
     },
     {
+      "seriesTitle": "Neck mich nicht, Nagatoro-san",
+      "publisher": "dani books",
+      "publishedVolumesDE": 5,
+      "source": "manga-passion",
+      "sourceUrl": "https://www.manga-passion.de/editions/1750",
+      "confidence": "high",
+      "checkedAt": "2026-05-19T15:26:34.180Z"
+    },
+    {
       "seriesTitle": "One Piece",
       "publisher": "Carlsen Manga!",
       "publishedVolumesDE": 100,
@@ -338,7 +347,7 @@
     {
       "seriesTitle": "Reincarnated as a Sword: Another Wish",
       "publisher": "Dokico",
-      "publishedVolumesDE": 3,
+      "publishedVolumesDE": 4,
       "source": "manga-passion",
       "sourceUrl": "https://www.manga-passion.de/editions/5351",
       "confidence": "high",
