@@ -21,6 +21,7 @@ const {
 } = require('./release-confidence');
 const mangaPassionProvider = require('./release-providers/manga-passion-provider');
 const { editionCanContainVolume } = mangaPassionProvider._private;
+const { isPastOrToday } = require('./run-release-volume-counts');
 const {
   isLegacyMpBackfillTarget,
   loadLegacyMpBackfillCandidates,
@@ -461,6 +462,109 @@ async function testMissingNumVolumesKeepsAmbiguity() {
     'a competing edition with unknown numVolumes must keep the ambiguity for safety');
 }
 
+// The live One Piece edition caps the first page at 100 records even when
+// itemsPerPage=300 is requested; volume 101 is on the second page.
+function onePiecePaginationFixture(secondPage) {
+  const firstPage = Array.from({ length: 100 }, (_, i) => ({
+    id: i + 1, number: i + 1, year: 2020, month: 1, day: 1, specialType: null,
+  }));
+  const calls = [];
+  return {
+    calls,
+    async fetchJson(url) {
+      const parsed = new URL(url);
+      if (parsed.pathname === '/editions') return [{
+        id: 87, title: 'One Piece', print: true, digital: false,
+        publishers: [{ name: 'Carlsen Manga!' }], numVolumes: 113,
+      }];
+      assert.strictEqual(parsed.pathname, '/editions/87/volumes');
+      assert.strictEqual(parsed.searchParams.get('itemsPerPage'), '100');
+      const page = Number(parsed.searchParams.get('page'));
+      calls.push(page);
+      return page === 1 ? firstPage : secondPage(page, firstPage);
+    },
+  };
+}
+
+async function probeOnePiece(volumeNumber, fixture) {
+  return mangaPassionProvider.findRelease({
+    origin: 'release-volume-counts-next', seriesTitle: 'One Piece',
+    publisher: 'Carlsen Manga!', volumeNumber,
+  }, {
+    sources, aliasMap, policy: { minDelayMs: 0, timeoutMs: 1000 },
+    checkedAt: '2027-01-02T00:00:00.000Z', fetchJson: fixture.fetchJson,
+  });
+}
+
+async function testLongSeriesFindsSecondPage() {
+  const fixture = onePiecePaginationFixture(() => [
+    { number: 101, year: 2022, month: 8, day: 2, specialType: null },
+    { number: 113, year: 2026, month: 10, day: 27, specialType: null },
+  ]);
+  for (const [number, date] of [[101, '2022-08-02'], [113, '2026-10-27']]) {
+    const result = await probeOnePiece(number, fixture);
+    assert.strictEqual(result.sourceResult, 'volume-found');
+    assert.strictEqual(result.sourceVolumeNumber, number);
+    assert.strictEqual(result.releaseDate, date);
+    assert.strictEqual(evaluateReleaseCandidate(result, { sources, aliasMap }).confidence, 'high');
+  }
+  assert.deepStrictEqual(fixture.calls, [1, 2, 1, 2]);
+}
+
+async function testPaginationStopsAtFirstMatch() {
+  const fixture = onePiecePaginationFixture(() => { throw new Error('unexpected extra request'); });
+  assert.strictEqual((await probeOnePiece(42, fixture)).sourceResult, 'volume-found');
+  assert.deepStrictEqual(fixture.calls, [1]);
+}
+
+async function testPaginationStopsOnEmptyOrShortPage() {
+  for (const secondPage of [[], [{ number: 102 }]]) {
+    const fixture = onePiecePaginationFixture(() => secondPage);
+    const result = await probeOnePiece(101, fixture);
+    assert.strictEqual(result.sourceResult, 'volume-not-found');
+    assert.notStrictEqual(evaluateReleaseCandidate(result, { sources, aliasMap }).confidence, 'high');
+    assert.deepStrictEqual(fixture.calls, [1, 2]);
+  }
+}
+
+async function testPaginationRejectsRepeatedPage() {
+  const fixture = onePiecePaginationFixture((_, firstPage) => firstPage);
+  const result = await probeOnePiece(101, fixture);
+  assert.strictEqual(result.sourceFetchFailed, true);
+  assert.match(result.sourceResult, /Repeated Manga Passion volume page/);
+  assert.deepStrictEqual(fixture.calls, [1, 2]);
+  assert.notStrictEqual(evaluateReleaseCandidate(result, { sources, aliasMap }).confidence, 'high');
+}
+
+async function testPaginationPreservesSpecialVolumeGuard() {
+  const fixture = onePiecePaginationFixture(() => [
+    { number: 101, year: 2022, month: 8, day: 2, specialType: 'special' },
+  ]);
+  const result = await probeOnePiece(101, fixture);
+  assert.strictEqual(result.sourceResult, 'volume-found');
+  assert.notStrictEqual(evaluateReleaseCandidate(result, { sources, aliasMap }).confidence, 'high');
+  assert.deepStrictEqual(fixture.calls, [1, 2]);
+}
+
+async function testPaginationPreservesFutureDateGuard() {
+  const fixture = onePiecePaginationFixture(() => [
+    { number: 114, year: 2027, month: 2, day: 2, specialType: null },
+  ]);
+  const result = await probeOnePiece(114, fixture);
+  assert.strictEqual(result.releaseDate, '2027-02-02');
+  assert.strictEqual(isPastOrToday(result.releaseDate, new Date('2027-01-02T00:00:00Z')), false);
+}
+
+async function testPaginationHasRequestLimit() {
+  const fixture = onePiecePaginationFixture(page => Array.from({ length: 100 }, (_, i) => ({
+    id: page * 100 + i, number: page * 100 + i + 1,
+  })));
+  const result = await probeOnePiece(101, fixture);
+  assert.strictEqual(result.sourceFetchFailed, true);
+  assert.match(result.sourceResult, /page limit reached/);
+  assert.strictEqual(fixture.calls.length, 10);
+}
+
 async function main() {
   await testMpProviderBuildsConcreteEditionUrl();
   await testMpProviderKeepsEditionUrlWhenVolumeMissing();
@@ -478,7 +582,14 @@ async function main() {
   await testFairyTailPlusSpinoffDoesNotTriggerAmbiguity();
   await testGenuineAmbiguityStillBlocks();
   await testMissingNumVolumesKeepsAmbiguity();
-  console.log('test-manga-passion-backfill: ok (16 checks)');
+  await testLongSeriesFindsSecondPage();
+  await testPaginationStopsAtFirstMatch();
+  await testPaginationStopsOnEmptyOrShortPage();
+  await testPaginationRejectsRepeatedPage();
+  await testPaginationPreservesSpecialVolumeGuard();
+  await testPaginationPreservesFutureDateGuard();
+  await testPaginationHasRequestLimit();
+  console.log('test-manga-passion-backfill: ok (23 checks)');
 }
 
 main().catch(error => {
