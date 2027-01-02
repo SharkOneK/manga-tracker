@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "generatedAt": "2026-12-31T12:21:16.291Z",
+  "generatedAt": "2027-01-02T11:39:50.563Z",
   "items": [
     {
       "seriesTitle": "Adou",
@@ -329,11 +329,11 @@
     {
       "seriesTitle": "One Piece",
       "publisher": "Carlsen Manga!",
-      "publishedVolumesDE": 100,
+      "publishedVolumesDE": 101,
       "source": "manga-passion",
       "sourceUrl": "https://www.manga-passion.de/editions/87",
       "confidence": "high",
-      "checkedAt": "2026-09-28T10:52:39.389Z"
+      "checkedAt": "2027-01-02T11:39:50.563Z"
     },
     {
       "seriesTitle": "Real Account",
