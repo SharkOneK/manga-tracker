@@ -12,6 +12,7 @@
 
 const fs = require('fs');
 const path = require('path');
+const { findMangaPassionVolume } = require('./release-providers/manga-passion-provider');
 
 const repoRoot = path.resolve(__dirname, '..');
 const cacheFile = path.join(repoRoot, 'data', 'release-cache.json');
@@ -319,15 +320,17 @@ async function tryMangaPassion(seedCandidate, aliasMap, policy, checkedAt) {
       return null;
     }
 
-    const volumesUrl = `${MP_API}/editions/${best.ed.id}/volumes?itemsPerPage=300`;
-    const volumes = await fetchJson(volumesUrl, policy);
-    await sleep(policy.minDelayMs);
-    if (!Array.isArray(volumes) || volumes.length === 0) {
+    const { hasVolumes, volume: vol } = await findMangaPassionVolume(
+      best.ed.id,
+      v => Number(v.number) === Number(item.volumeNumber) && !v.specialType,
+      fetchJson,
+      policy,
+    );
+    if (!hasVolumes) {
       stats.uncertain.push(`${seed.title}: Manga Passion keine Volumes für Edition ${best.ed.id}`);
       return null;
     }
 
-    const vol = volumes.find(v => Number(v.number) === Number(item.volumeNumber) && !v.specialType);
     if (!vol) {
       stats.uncertain.push(`${seed.title}: Manga Passion kein Band ${item.volumeNumber} in Edition ${best.ed.id}`);
       return null;

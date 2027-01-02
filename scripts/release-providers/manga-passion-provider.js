@@ -72,6 +72,33 @@ function dateFromMpVolumeRaw(volume) {
   return null;
 }
 
+// The API clamps itemsPerPage to 100. Stop as soon as the requested volume
+// appears, preserve per-request pacing, and bound requests if pagination fails.
+async function findMangaPassionVolume(editionId, matches, fetchJson, policy = {}) {
+  const pageSize = 100;
+  const maxPages = 10;
+  const seenPages = new Set();
+  let hasVolumes = false;
+  for (let page = 1; page <= maxPages; page++) {
+    const url = `${MP_API}/editions/${editionId}/volumes?itemsPerPage=${pageSize}&page=${page}`;
+    const volumes = await fetchJson(url, policy);
+    await sleep(Number(policy.minDelayMs || 0));
+    if (!Array.isArray(volumes)) {
+      if (!hasVolumes) return { hasVolumes: false, volume: null };
+      throw new Error('Invalid Manga Passion volume page');
+    }
+    if (volumes.length === 0) return { hasVolumes, volume: null };
+    hasVolumes = true;
+    const fingerprint = JSON.stringify(volumes);
+    if (seenPages.has(fingerprint)) throw new Error('Repeated Manga Passion volume page');
+    seenPages.add(fingerprint);
+    const volume = volumes.find(matches);
+    if (volume) return { hasVolumes, volume };
+    if (volumes.length < pageSize) return { hasVolumes, volume: null };
+  }
+  throw new Error('Manga Passion volume page limit reached');
+}
+
 const mangaPassionProvider = {
   id: 'manga-passion',
   sourceName: 'Manga Passion',
@@ -125,10 +152,13 @@ const mangaPassionProvider = {
           editionCanContainVolume(edition, candidate.volumeNumber);
       });
 
-      const volumesUrl = `${MP_API}/editions/${best.edition.id}/volumes?itemsPerPage=300`;
-      const volumes = await fetchJson(volumesUrl, policy);
-      await sleep(Number(policy.minDelayMs || 0));
-      if (!Array.isArray(volumes) || volumes.length === 0) {
+      const { hasVolumes, volume } = await findMangaPassionVolume(
+        best.edition.id,
+        item => Number(item.number) === Number(candidate.volumeNumber),
+        fetchJson,
+        policy,
+      );
+      if (!hasVolumes) {
         return normalizeProviderResult(candidate, this, {
           ...base,
           sourceEditionId: best.edition.id,
@@ -140,7 +170,6 @@ const mangaPassionProvider = {
         });
       }
 
-      const volume = volumes.find(item => Number(item.number) === Number(candidate.volumeNumber));
       if (!volume) {
         return normalizeProviderResult(candidate, this, {
           ...base,
@@ -187,4 +216,5 @@ const mangaPassionProvider = {
 };
 
 module.exports = mangaPassionProvider;
+module.exports.findMangaPassionVolume = findMangaPassionVolume;
 module.exports._private = { buildEditionSourceUrl, editionCanContainVolume };
